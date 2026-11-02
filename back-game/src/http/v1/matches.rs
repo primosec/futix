@@ -21,10 +21,29 @@ use crate::{
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(super) struct MatchQuery {
+    #[param(value_type = Option<i16>, minimum = 1)]
+    season: Option<String>,
     #[param(value_type = Option<i16>, minimum = 1, maximum = 2)]
     division: Option<String>,
     #[param(value_type = Option<Uuid>)]
     club_id: Option<String>,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(super) struct StandingsQuery {
+    #[param(value_type = Option<i16>, minimum = 1)]
+    season: Option<String>,
+}
+
+fn season_number(raw: Option<&str>) -> Result<Option<i16>, AppError> {
+    raw.map(|raw| {
+        raw.parse::<i16>()
+            .ok()
+            .filter(|number| *number >= 1)
+            .ok_or(AppError::Unprocessable("invalid_season"))
+    })
+    .transpose()
 }
 
 #[derive(Serialize, ToSchema)]
@@ -189,19 +208,22 @@ impl From<Standings> for StandingsResponse {
     operation_id = "list_standings",
     tag = "matches",
     security(("session" = [])),
-    params(("id" = Uuid, Path, description = "League id")),
+    params(("id" = Uuid, Path, description = "League id"), StandingsQuery),
     responses(
-        (status = OK, description = "League tables of both divisions, ranked by points, wins, goal difference, goals scored, head to head between two clubs and the draw made when the season was scheduled", body = StandingsResponse),
+        (status = OK, description = "League tables of both divisions, ranked by points, wins, goal difference, goals scored, head to head between two clubs and the draw made when the season was scheduled. The current season unless another season number is given", body = StandingsResponse),
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "invalid_season", body = Problem, content_type = "application/problem+json"),
     )
 )]
 pub(super) async fn standings(
     State(state): State<AppState>,
     Authenticated(user): Authenticated,
     Path(league_id): Path<String>,
+    QueryParams(query): QueryParams<StandingsQuery>,
 ) -> Result<Json<StandingsResponse>, AppError> {
-    let standings = seasons::standings(&state.db, &user, path_id(&league_id)?).await?;
+    let season = season_number(query.season.as_deref())?;
+    let standings = seasons::standings(&state.db, &user, path_id(&league_id)?, season).await?;
     Ok(Json(standings.into()))
 }
 
@@ -213,10 +235,10 @@ pub(super) async fn standings(
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "League id"), MatchQuery),
     responses(
-        (status = OK, description = "Matches of the current season by kickoff; cup matches have no clubs until the first half ends. Empty with no season while the league is being set up", body = ScheduleResponse),
+        (status = OK, description = "Matches of the current season, or of the season number given, by kickoff; cup matches have no clubs until the first half ends. Empty with no season while the league is being set up", body = ScheduleResponse),
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "invalid_division, invalid_club", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "invalid_season, invalid_division, invalid_club", body = Problem, content_type = "application/problem+json"),
     )
 )]
 pub(super) async fn list(
@@ -225,6 +247,7 @@ pub(super) async fn list(
     Path(league_id): Path<String>,
     QueryParams(query): QueryParams<MatchQuery>,
 ) -> Result<Json<ScheduleResponse>, AppError> {
+    let season = season_number(query.season.as_deref())?;
     let division = query
         .division
         .as_deref()
@@ -240,7 +263,14 @@ pub(super) async fn list(
         .as_deref()
         .map(|raw| Uuid::parse_str(raw).map_err(|_| AppError::Unprocessable("invalid_club")))
         .transpose()?;
-    let schedule =
-        seasons::schedule(&state.db, &user, path_id(&league_id)?, division, club_id).await?;
+    let schedule = seasons::schedule(
+        &state.db,
+        &user,
+        path_id(&league_id)?,
+        season,
+        division,
+        club_id,
+    )
+    .await?;
     Ok(Json(schedule.into()))
 }

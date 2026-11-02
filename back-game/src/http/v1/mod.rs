@@ -9,6 +9,7 @@ mod lineups;
 mod matches;
 mod offers;
 mod players;
+mod titles;
 mod types;
 
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -22,6 +23,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::login))
         .routes(routes!(auth::logout))
         .routes(routes!(auth::me))
+        .routes(routes!(titles::trophies))
         .routes(routes!(invites::create))
         .routes(routes!(catalog::leagues))
         .routes(routes!(catalog::teams))
@@ -34,6 +36,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(matches::list))
         .routes(routes!(matches::standings))
+        .routes(routes!(titles::list))
         .routes(routes!(clubs::list, clubs::add))
         .routes(routes!(clubs::show, clubs::replace))
         .routes(routes!(clubs::claim))

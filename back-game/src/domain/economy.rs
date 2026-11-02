@@ -183,13 +183,17 @@ pub fn fixed_budgets(strengths: &[u32]) -> Vec<Money> {
 }
 
 #[must_use]
-pub fn opening_balance(previous: Money, fixed_budget: Money, prizes: Money) -> Money {
-    let carried = if previous > Money::ZERO {
+pub fn carried_over(previous: Money) -> Money {
+    if previous > Money::ZERO {
         previous.percent(CARRY_OVER_PERCENT)
     } else {
         previous
-    };
-    fixed_budget + carried + prizes
+    }
+}
+
+#[must_use]
+pub fn opening_balance(previous: Money, fixed_budget: Money, prizes: Money) -> Money {
+    fixed_budget + carried_over(previous) + prizes
 }
 
 const fn round_budget(amount: Money) -> Money {
@@ -200,8 +204,8 @@ const fn round_budget(amount: Money) -> Money {
 #[cfg(test)]
 mod tests {
     use super::{
-        Competition, Money, Outcome, Venue, fixed_budgets, league_prize, match_income,
-        opening_balance, squad_strength, weekly_expenses,
+        Competition, Money, Outcome, Venue, carried_over, fixed_budgets, league_prize,
+        match_income, opening_balance, squad_strength, weekly_expenses,
     };
     use crate::domain::rating::Rating;
 
@@ -280,5 +284,13 @@ mod tests {
             opening_balance(Money::ZERO, mil(2_000), Money::ZERO),
             mil(2_000)
         );
+    }
+
+    #[test]
+    fn only_a_fifth_of_savings_is_carried_and_a_debt_is_carried_whole() {
+        assert_eq!(carried_over(mil(5_000)), mil(1_000));
+        assert_eq!(carried_over(Money::new(1_234_567)), Money::new(246_913));
+        assert_eq!(carried_over(mil(-800)), mil(-800));
+        assert_eq!(carried_over(Money::ZERO), Money::ZERO);
     }
 }

@@ -8,7 +8,7 @@ use tokio::{
 
 use crate::{
     clock::Clock,
-    services::{auction, matchdays},
+    services::{auction, matchdays, turnover},
 };
 
 pub const TICK: Duration = Duration::from_secs(30);
@@ -37,6 +37,11 @@ pub async fn run(pool: PgPool, clock: Arc<dyn Clock>, mut shutdown: watch::Recei
                         "scheduler tick"
                     ),
                     Err(error) => tracing::error!(error = ?error, "scheduler tick failed"),
+                }
+                match turnover::run_due(&pool, clock.now()).await {
+                    Ok(0) => {}
+                    Ok(seasons_turned) => tracing::info!(seasons_turned, "turnover tick"),
+                    Err(error) => tracing::error!(error = ?error, "turnover tick failed"),
                 }
             }
             changed = shutdown.changed() => {

@@ -9,7 +9,10 @@ use super::{
 };
 use crate::repositories::{
     auction,
-    ledger::{self, EXPENSES, EntryRow, FIXED_BUDGET, PURCHASE, SALE, SPONSORSHIP, TICKETS},
+    ledger::{
+        self, CARRY_OVER, CUP_PRIZE, EXPENSES, EntryRow, FIXED_BUDGET, LEAGUE_PRIZE, PURCHASE,
+        SALE, SPONSORSHIP, TICKETS,
+    },
     seasons, world,
 };
 
@@ -21,6 +24,9 @@ pub enum EntryKind {
     Expenses,
     Purchase,
     Sale,
+    CarryOver,
+    LeaguePrize,
+    CupPrize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +45,9 @@ pub struct Totals {
     pub expenses: i64,
     pub purchases: i64,
     pub sales: i64,
+    pub carry_over: i64,
+    pub league_prize: i64,
+    pub cup_prize: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +91,9 @@ pub async fn finances(
             EntryKind::Expenses => &mut totals.expenses,
             EntryKind::Purchase => &mut totals.purchases,
             EntryKind::Sale => &mut totals.sales,
+            EntryKind::CarryOver => &mut totals.carry_over,
+            EntryKind::LeaguePrize => &mut totals.league_prize,
+            EntryKind::CupPrize => &mut totals.cup_prize,
         };
         *slot += entry.amount;
         totals
@@ -105,6 +117,9 @@ impl TryFrom<EntryRow> for Entry {
             EXPENSES => EntryKind::Expenses,
             PURCHASE => EntryKind::Purchase,
             SALE => EntryKind::Sale,
+            CARRY_OVER => EntryKind::CarryOver,
+            LEAGUE_PRIZE => EntryKind::LeaguePrize,
+            CUP_PRIZE => EntryKind::CupPrize,
             _ => return Err(DataError::UnknownEntryKind(row.kind)),
         };
         Ok(Self {

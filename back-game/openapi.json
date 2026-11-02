@@ -1113,7 +1113,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The signed in member now coaches the club",
+            "description": "The signed in member now coaches the club. A coach who already has a club can only switch during the preparation after a season, and the old club goes to the AI",
             "content": {
               "application/json": {
                 "schema": {
@@ -1738,6 +1738,16 @@
             }
           },
           {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          },
+          {
             "name": "division",
             "in": "query",
             "required": false,
@@ -1760,7 +1770,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Matches of the current season by kickoff; cup matches have no clubs until the first half ends. Empty with no season while the league is being set up",
+            "description": "Matches of the current season, or of the season number given, by kickoff; cup matches have no clubs until the first half ends. Empty with no season while the league is being set up",
             "content": {
               "application/json": {
                 "schema": {
@@ -1790,7 +1800,7 @@
             }
           },
           "422": {
-            "description": "invalid_division, invalid_club",
+            "description": "invalid_season, invalid_division, invalid_club",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2378,15 +2388,92 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "League tables of both divisions, ranked by points, wins, goal difference, goals scored, head to head between two clubs and the draw made when the season was scheduled",
+            "description": "League tables of both divisions, ranked by points, wins, goal difference, goals scored, head to head between two clubs and the draw made when the season was scheduled. The current season unless another season number is given",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StandingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_season",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/leagues/{id}/titles": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "operationId": "list_titles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Champions of every finished season, newest first: both divisions and the cup, with the coach of the club when the title was won",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleListResponse"
                 }
               }
             }
@@ -2432,6 +2519,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/trophies": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "operationId": "list_trophies",
+        "responses": {
+          "200": {
+            "description": "Trophy gallery of the signed in coach, newest first, with the club each title was won with",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrophyListResponse"
                 }
               }
             }
@@ -2817,6 +2939,13 @@
             ],
             "format": "date"
           },
+          "season_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
           "is_owner": {
             "type": "boolean"
           },
@@ -2850,7 +2979,10 @@
           "sponsorship",
           "expenses",
           "purchase",
-          "sale"
+          "sale",
+          "carry_over",
+          "league_prize",
+          "cup_prize"
         ]
       },
       "LineupRequest": {
@@ -3862,6 +3994,89 @@
           }
         }
       },
+      "TitleClubResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TitleCoachResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TitleListResponse": {
+        "type": "object",
+        "required": [
+          "titles"
+        ],
+        "properties": {
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TitleResponse"
+            }
+          }
+        }
+      },
+      "TitleResponse": {
+        "type": "object",
+        "required": [
+          "season",
+          "competition",
+          "division",
+          "club"
+        ],
+        "properties": {
+          "season": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "competition": {
+            "$ref": "#/components/schemas/Competition"
+          },
+          "division": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2,
+            "minimum": 1
+          },
+          "club": {
+            "$ref": "#/components/schemas/TitleClubResponse"
+          },
+          "coach": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleCoachResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "TotalsResponse": {
         "type": "object",
         "required": [
@@ -3870,7 +4085,10 @@
           "sponsorship",
           "expenses",
           "purchases",
-          "sales"
+          "sales",
+          "carry_over",
+          "league_prize",
+          "cup_prize"
         ],
         "properties": {
           "fixed_budget": {
@@ -3896,6 +4114,79 @@
           "sales": {
             "type": "integer",
             "format": "int64"
+          },
+          "carry_over": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "league_prize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cup_prize": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TrophyLeagueResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TrophyListResponse": {
+        "type": "object",
+        "required": [
+          "trophies"
+        ],
+        "properties": {
+          "trophies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrophyResponse"
+            }
+          }
+        }
+      },
+      "TrophyResponse": {
+        "type": "object",
+        "required": [
+          "league",
+          "season",
+          "competition",
+          "division",
+          "club_name"
+        ],
+        "properties": {
+          "league": {
+            "$ref": "#/components/schemas/TrophyLeagueResponse"
+          },
+          "season": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "competition": {
+            "$ref": "#/components/schemas/Competition"
+          },
+          "division": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2,
+            "minimum": 1
+          },
+          "club_name": {
+            "type": "string"
           }
         }
       },
@@ -3951,11 +4242,15 @@
     },
     {
       "name": "leagues",
-      "description": "Leagues, membership and the preparation week"
+      "description": "Leagues, membership and the preparation week; after each season the server turns it into the next preparation"
     },
     {
       "name": "matches",
-      "description": "Season fixtures, drawn when the preparation starts, results and standings"
+      "description": "Season fixtures, drawn when each preparation starts, results and standings of the current or a past season"
+    },
+    {
+      "name": "titles",
+      "description": "Champions of each season and the trophy gallery of each coach"
     },
     {
       "name": "clubs",

@@ -15,6 +15,7 @@ pub struct LeagueRow {
     pub owner_id: Uuid,
     pub preparation_started_at: Option<DateTime<Utc>>,
     pub season_starts_on: Option<NaiveDate>,
+    pub season_number: Option<i16>,
     pub members: i64,
     pub first_clubs: i64,
     pub second_clubs: i64,
@@ -109,6 +110,7 @@ pub async fn find_for_member(
             l.owner_id,
             l.preparation_started_at,
             (SELECT s.starts_on FROM seasons s WHERE s.league_id = l.id ORDER BY s.number DESC LIMIT 1) AS season_starts_on,
+            (SELECT max(s.number) FROM seasons s WHERE s.league_id = l.id) AS season_number,
             (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!",
             (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS "first_clubs!",
             (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS "second_clubs!"
@@ -140,6 +142,7 @@ pub async fn list_for_member(
             l.owner_id,
             l.preparation_started_at,
             (SELECT s.starts_on FROM seasons s WHERE s.league_id = l.id ORDER BY s.number DESC LIMIT 1) AS season_starts_on,
+            (SELECT max(s.number) FROM seasons s WHERE s.league_id = l.id) AS season_number,
             (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!",
             (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS "first_clubs!",
             (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS "second_clubs!"
@@ -206,6 +209,25 @@ pub async fn start_season(
     let result = sqlx::query!(
         "UPDATE leagues SET status = 'season' WHERE id = $1 AND status = 'preparation'",
         league_id,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub async fn open_preparation(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    started_at: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        UPDATE leagues
+        SET status = 'preparation', preparation_started_at = $2
+        WHERE id = $1 AND status = 'season'
+        "#,
+        league_id,
+        started_at,
     )
     .execute(connection)
     .await?;

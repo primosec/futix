@@ -194,6 +194,9 @@ pub(super) enum EntryKindName {
     Expenses,
     Purchase,
     Sale,
+    CarryOver,
+    LeaguePrize,
+    CupPrize,
 }
 
 impl From<EntryKind> for EntryKindName {
@@ -205,6 +208,9 @@ impl From<EntryKind> for EntryKindName {
             EntryKind::Expenses => Self::Expenses,
             EntryKind::Purchase => Self::Purchase,
             EntryKind::Sale => Self::Sale,
+            EntryKind::CarryOver => Self::CarryOver,
+            EntryKind::LeaguePrize => Self::LeaguePrize,
+            EntryKind::CupPrize => Self::CupPrize,
         }
     }
 }

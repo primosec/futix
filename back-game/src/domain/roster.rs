@@ -342,9 +342,13 @@ impl Roster {
         neediest_position(&players, formation)
     }
 
+    pub fn receive(&mut self, player: RosterPlayer) {
+        self.players.push(player);
+    }
+
     pub fn promote(&mut self, prospect: RosterPlayer) -> Vec<RosterPlayer> {
         let keep = prospect.squad.id;
-        self.players.push(prospect);
+        self.receive(prospect);
         self.trim_to(MAX_SQUAD, Some(keep))
     }
 

@@ -10,17 +10,18 @@ use super::{
 };
 use crate::{
     domain::{
-        league::ClubMode,
+        league::{ClubMode, LeagueStatus},
         player::Player,
         setup::{self, DIVISION_CLUBS},
     },
     repositories::{
-        self, catalog,
+        self, catalog, leagues as league_rows, lineups, seasons,
         world::{self, NewClub},
     },
 };
 
 pub const MAX_SOURCE_LENGTH: usize = 80;
+const FIRST_SEASON: i16 = 1;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Club {
@@ -129,11 +130,22 @@ pub async fn claim(
 ) -> Result<Club, LeaguesError> {
     leagues::find(pool, user, league_id).await?;
     let mut transaction = pool.begin().await?;
+    let league = league_rows::lock_shared(&mut transaction, league_id)
+        .await?
+        .ok_or(LeaguesError::NotFound)?;
     let locked = world::lock_club(&mut transaction, league_id, club_id)
         .await?
         .ok_or(LeaguesError::NotFound)?;
     if locked.coach_id.is_some() {
         return Err(LeaguesError::ClubTaken);
+    }
+    if let Some(current) = world::lock_coached_club(&mut transaction, league_id, user.id).await? {
+        if !switch_window_open(&mut transaction, league_id, &league.status).await? {
+            return Err(LeaguesError::AlreadyHasClub);
+        }
+        world::leave(&mut transaction, league_id, current).await?;
+        lineups::clear(&mut transaction, league_id, current).await?;
+        tracing::info!(%league_id, from = %current, to = %club_id, "coach switched clubs");
     }
     match world::claim(&mut transaction, league_id, club_id, user.id).await {
         Ok(true) => {}
@@ -146,6 +158,19 @@ pub async fn claim(
     transaction.commit().await?;
     tracing::info!(%league_id, %club_id, "coach took a club");
     club(pool, user, league_id, club_id).await
+}
+
+async fn switch_window_open(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    status: &str,
+) -> Result<bool, LeaguesError> {
+    if LeagueStatus::parse(status)? != LeagueStatus::Preparation {
+        return Ok(false);
+    }
+    Ok(seasons::current(connection, league_id)
+        .await?
+        .is_some_and(|season| season.number > FIRST_SEASON))
 }
 
 #[tracing::instrument(skip(pool, owner), fields(owner_id = %owner.id))]

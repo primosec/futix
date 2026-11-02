@@ -16,7 +16,7 @@ use crate::{
         setup::LEAGUE_ROUNDS,
         standings::{Standing, Table},
     },
-    repositories::seasons::{self, CUP, LEAGUE, LeagueResult, MatchRow, SeasonClubRow},
+    repositories::seasons::{self, CUP, LEAGUE, LeagueResult, MatchRow, SeasonClubRow, SeasonRow},
 };
 
 const DIVISIONS: [i16; 2] = [1, 2];
@@ -84,11 +84,12 @@ pub async fn schedule(
     pool: &PgPool,
     user: &CurrentUser,
     league_id: Uuid,
+    season: Option<i16>,
     division: Option<Division>,
     club_id: Option<Uuid>,
 ) -> Result<Schedule, LeaguesError> {
     leagues::find(pool, user, league_id).await?;
-    let Some(season) = seasons::current(pool, league_id).await? else {
+    let Some(season) = pick(pool, league_id, season).await? else {
         return Ok(Schedule::default());
     };
     let matches = seasons::matches(
@@ -115,9 +116,10 @@ pub async fn standings(
     pool: &PgPool,
     user: &CurrentUser,
     league_id: Uuid,
+    season: Option<i16>,
 ) -> Result<Standings, LeaguesError> {
     leagues::find(pool, user, league_id).await?;
-    let Some(season) = seasons::current(pool, league_id).await? else {
+    let Some(season) = pick(pool, league_id, season).await? else {
         return Ok(Standings::default());
     };
     let clubs = seasons::season_clubs(pool, season.id).await?;
@@ -139,6 +141,20 @@ pub async fn standings(
         }),
         divisions,
     })
+}
+
+async fn pick(
+    pool: &PgPool,
+    league_id: Uuid,
+    number: Option<i16>,
+) -> Result<Option<SeasonRow>, LeaguesError> {
+    match number {
+        Some(number) => seasons::by_number(pool, league_id, number)
+            .await?
+            .map(Some)
+            .ok_or(LeaguesError::NotFound),
+        None => Ok(seasons::current(pool, league_id).await?),
+    }
 }
 
 pub fn rank(

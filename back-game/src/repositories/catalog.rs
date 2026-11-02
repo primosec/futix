@@ -247,3 +247,28 @@ pub async fn all_team_sizes(
         .map(|row| (row.league, row.team, row.players))
         .collect())
 }
+
+pub async fn veterans(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    years: i16,
+    first_age: i16,
+) -> Result<Vec<(Uuid, i16)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT cp.id, (cp.age + $2)::int2 AS "age!"
+        FROM catalog_players cp
+        WHERE cp.age >= $3 - $2
+          AND NOT EXISTS (
+              SELECT 1 FROM players p WHERE p.league_id = $1 AND p.catalog_player_id = cp.id
+          )
+        ORDER BY cp.id
+        "#,
+        league_id,
+        years,
+        first_age,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.age)).collect())
+}

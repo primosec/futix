@@ -27,7 +27,10 @@ use crate::{
         leagues,
         ledger::{self, EXPENSES, NewEntry, SPONSORSHIP, TICKETS},
         lineups::{self, PlayedLineup},
-        seasons::{self, CUP, CupMatch, DayMatch, FinalStanding, MatchResult, SeasonClubRow},
+        seasons::{
+            self, CUP, CupMatch, DayMatch, FinalStanding, LEAGUE, MatchResult, SeasonClubRow,
+        },
+        titles::{self, NewTitle},
         world::{self, PlayerUpdate},
     },
     security::{self, SecurityError},
@@ -213,7 +216,7 @@ async fn play_next_day(
     ledger::post(&mut transaction, league_id, season.id, &entries).await?;
     let cup = refresh_cup(&mut transaction, season.id, &clubs).await?;
     if usize::try_from(day + 1).map_err(|_| SchedulerError::Schedule)? == season_days() {
-        close_season(&mut transaction, season.id, &clubs, cup.as_ref()).await?;
+        close_season(&mut transaction, league_id, season.id, &clubs, cup.as_ref()).await?;
     }
     seasons::advance_day(&mut transaction, season.id).await?;
     transaction.commit().await?;
@@ -345,6 +348,7 @@ async fn weekly_expenses(
 
 async fn close_season(
     connection: &mut PgConnection,
+    league_id: Uuid,
     season_id: Uuid,
     clubs: &[SeasonClubRow],
     cup: Option<&Cup<Uuid>>,
@@ -354,9 +358,17 @@ async fn close_season(
     let champion = cup.and_then(Cup::champion);
     let runner_up = cup.and_then(Cup::runner_up);
     let mut standings = Vec::with_capacity(clubs.len());
+    let mut won = Vec::with_capacity(DIVISIONS.len() + 1);
     for division in DIVISIONS {
         let ranked = rank(clubs, &results, division)?;
         let count = ranked.len();
+        if let Some(first) = ranked.first() {
+            won.push(NewTitle {
+                competition: LEAGUE,
+                division,
+                club_id: first.club_id,
+            });
+        }
         for (position, row) in ranked.iter().enumerate() {
             let cup_prize = if Some(row.club_id) == champion {
                 CUP_CHAMPION_PRIZE
@@ -373,7 +385,15 @@ async fn close_season(
             });
         }
     }
-    seasons::record_final(connection, season_id, &standings).await?;
+    if let Some(club_id) = champion {
+        won.push(NewTitle {
+            competition: CUP,
+            division: FIRST_DIVISION,
+            club_id,
+        });
+    }
+    seasons::record_final(&mut *connection, season_id, &standings).await?;
+    titles::record(connection, league_id, season_id, &won).await?;
     tracing::info!(%season_id, "season closed");
     Ok(())
 }

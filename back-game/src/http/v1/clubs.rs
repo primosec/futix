@@ -210,7 +210,7 @@ pub(super) async fn replace(
         ("club_id" = Uuid, Path, description = "Club id"),
     ),
     responses(
-        (status = OK, description = "The signed in member now coaches the club", body = ClubResponse),
+        (status = OK, description = "The signed in member now coaches the club. A coach who already has a club can only switch during the preparation after a season, and the old club goes to the AI", body = ClubResponse),
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
         (status = CONFLICT, description = "club_taken, already_has_club", body = Problem, content_type = "application/problem+json"),

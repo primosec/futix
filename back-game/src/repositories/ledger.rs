@@ -8,6 +8,9 @@ pub const SPONSORSHIP: &str = "sponsorship";
 pub const EXPENSES: &str = "expenses";
 pub const PURCHASE: &str = "purchase";
 pub const SALE: &str = "sale";
+pub const CARRY_OVER: &str = "carry_over";
+pub const LEAGUE_PRIZE: &str = "league_prize";
+pub const CUP_PRIZE: &str = "cup_prize";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewEntry {
@@ -105,4 +108,30 @@ pub async fn balance(
     )
     .fetch_optional(executor)
     .await
+}
+
+pub async fn balances(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+) -> Result<Vec<(Uuid, i64)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT id, balance FROM clubs WHERE league_id = $1 ORDER BY id",
+        league_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.balance)).collect())
+}
+
+pub async fn clear_balances(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        "UPDATE clubs SET balance = 0 WHERE league_id = $1",
+        league_id
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
 }

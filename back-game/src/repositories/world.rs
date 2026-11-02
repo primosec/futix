@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
@@ -471,6 +472,7 @@ pub async fn has_source(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlayerUpdate {
     pub id: Uuid,
+    pub age: i16,
     pub ratings: Ratings,
     pub condition: i16,
     pub injured_for: i16,
@@ -490,21 +492,22 @@ pub async fn update_players(
     let result = sqlx::query!(
         r#"
         UPDATE players p
-        SET velocidade = u.velocidade, finalizacao = u.finalizacao, passe = u.passe,
+        SET age = u.age, velocidade = u.velocidade, finalizacao = u.finalizacao, passe = u.passe,
             drible = u.drible, defesa = u.defesa, fisico = u.fisico, goleiro = u.goleiro,
             condition = u.condition, injured_for = u.injured_for, xp = u.xp,
             idle_matches = u.idle_matches, academy_seasons = u.academy_seasons, updated_at = now()
         FROM UNNEST(
             $2::uuid[], $3::int2[], $4::int2[], $5::int2[], $6::int2[], $7::int2[], $8::int2[],
-            $9::int2[], $10::int2[], $11::int2[], $12::int4[], $13::int2[], $14::int2[]
+            $9::int2[], $10::int2[], $11::int2[], $12::int2[], $13::int4[], $14::int2[], $15::int2[]
         ) AS u (
-            id, velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
+            id, age, velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
             condition, injured_for, xp, idle_matches, academy_seasons
         )
         WHERE p.league_id = $1 AND p.id = u.id
         "#,
         league_id,
         &ids,
+        &column(|player| player.age),
         &column(|player| player.ratings.velocidade),
         &column(|player| player.ratings.finalizacao),
         &column(|player| player.ratings.passe),
@@ -521,6 +524,135 @@ pub async fn update_players(
     .execute(connection)
     .await?;
     Ok(result.rows_affected())
+}
+
+pub async fn age_free_agents(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    max_age: i16,
+) -> Result<Vec<(Uuid, i16)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        UPDATE players SET age = LEAST(age + 1, $2::int2), updated_at = now()
+        WHERE league_id = $1 AND club_id IS NULL AND retired_at IS NULL
+        RETURNING id, age
+        "#,
+        league_id,
+        max_age,
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.age)).collect())
+}
+
+pub async fn retire_players(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    retirees: &[(Uuid, i16)],
+    retired_at: DateTime<Utc>,
+) -> Result<u64, sqlx::Error> {
+    let ids: Vec<Uuid> = retirees.iter().map(|(id, _)| *id).collect();
+    let ages: Vec<i16> = retirees.iter().map(|(_, age)| *age).collect();
+    let result = sqlx::query!(
+        r#"
+        UPDATE players p
+        SET club_id = NULL, age = r.age, retired_at = $4, updated_at = now()
+        FROM UNNEST($2::uuid[], $3::int2[]) AS r (id, age)
+        WHERE p.league_id = $1 AND p.id = r.id AND p.retired_at IS NULL
+        "#,
+        league_id,
+        &ids,
+        &ages,
+        retired_at,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn retire_from_catalog(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    catalog_ids: &[Uuid],
+    years: i16,
+    max_age: i16,
+    retired_at: DateTime<Utc>,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        INSERT INTO players (
+            league_id, club_id, catalog_player_id, name, age, primary_position, alternative_positions,
+            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro, ceiling, retired_at
+        )
+        SELECT
+            $1, NULL, cp.id, cp.name, LEAST(cp.age + $3::int2, $4::int2), cp.primary_position,
+            cp.alternative_positions,
+            cp.velocidade, cp.finalizacao, cp.passe, cp.drible, cp.defesa, cp.fisico, cp.goleiro,
+            cp.overall, $5
+        FROM catalog_players cp
+        WHERE cp.id = ANY($2)
+        ON CONFLICT ON CONSTRAINT uq_players_league_catalog DO NOTHING
+        "#,
+        league_id,
+        catalog_ids,
+        years,
+        max_age,
+        retired_at,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn set_divisions(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    divisions: &[(Uuid, i16)],
+) -> Result<u64, sqlx::Error> {
+    let clubs: Vec<Uuid> = divisions.iter().map(|(club, _)| *club).collect();
+    let numbers: Vec<i16> = divisions.iter().map(|(_, division)| *division).collect();
+    let result = sqlx::query!(
+        r#"
+        UPDATE clubs c SET division = d.division
+        FROM UNNEST($2::uuid[], $3::int2[]) AS d (club_id, division)
+        WHERE c.league_id = $1 AND c.id = d.club_id AND c.division <> d.division
+        "#,
+        league_id,
+        &clubs,
+        &numbers,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn lock_coached_club(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    coach_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT id FROM clubs WHERE league_id = $1 AND coach_id = $2 FOR UPDATE",
+        league_id,
+        coach_id,
+    )
+    .fetch_optional(connection)
+    .await
+}
+
+pub async fn leave(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    club_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE clubs SET coach_id = NULL WHERE league_id = $1 AND id = $2",
+        league_id,
+        club_id,
+    )
+    .execute(connection)
+    .await
+    .map(|_| ())
 }
 
 pub async fn insert_free_player(

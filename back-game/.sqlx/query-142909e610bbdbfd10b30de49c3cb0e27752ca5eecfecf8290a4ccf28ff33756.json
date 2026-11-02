@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE clubs SET balance = 0 WHERE league_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "142909e610bbdbfd10b30de49c3cb0e27752ca5eecfecf8290a4ccf28ff33756"
+}

@@ -7,6 +7,7 @@ pub mod lineups;
 pub mod offers;
 pub mod seasons;
 pub mod sessions;
+pub mod titles;
 pub mod users;
 pub mod world;
 

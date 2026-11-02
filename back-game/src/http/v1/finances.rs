@@ -23,6 +23,9 @@ pub(super) struct TotalsResponse {
     expenses: i64,
     purchases: i64,
     sales: i64,
+    carry_over: i64,
+    league_prize: i64,
+    cup_prize: i64,
 }
 
 impl From<Totals> for TotalsResponse {
@@ -34,6 +37,9 @@ impl From<Totals> for TotalsResponse {
             expenses: totals.expenses,
             purchases: totals.purchases,
             sales: totals.sales,
+            carry_over: totals.carry_over,
+            league_prize: totals.league_prize,
+            cup_prize: totals.cup_prize,
         }
     }
 }

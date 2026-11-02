@@ -58,6 +58,7 @@ pub struct MatchRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeasonLock {
     pub id: Uuid,
+    pub number: i16,
     pub starts_on: NaiveDate,
     pub days_played: i16,
 }
@@ -238,6 +239,21 @@ pub async fn current(
     .await
 }
 
+pub async fn by_number(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    number: i16,
+) -> Result<Option<SeasonRow>, sqlx::Error> {
+    sqlx::query_as!(
+        SeasonRow,
+        "SELECT id, number, starts_on FROM seasons WHERE league_id = $1 AND number = $2",
+        league_id,
+        number,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
 pub async fn matches(
     executor: impl PgExecutor<'_>,
     league_id: Uuid,
@@ -310,6 +326,26 @@ pub async fn playing_leagues(
     .await
 }
 
+pub async fn finished_leagues(
+    executor: impl PgExecutor<'_>,
+    season_days: i16,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT l.id
+        FROM leagues l
+        JOIN seasons s ON s.league_id = l.id
+        WHERE l.status = 'season'
+          AND s.days_played >= $1
+          AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)
+        ORDER BY l.id
+        "#,
+        season_days,
+    )
+    .fetch_all(executor)
+    .await
+}
+
 pub async fn lock_current(
     connection: &mut PgConnection,
     league_id: Uuid,
@@ -317,7 +353,7 @@ pub async fn lock_current(
     sqlx::query_as!(
         SeasonLock,
         r#"
-        SELECT id, starts_on, days_played FROM seasons
+        SELECT id, number, starts_on, days_played FROM seasons
         WHERE league_id = $1
         ORDER BY number DESC
         LIMIT 1
@@ -581,4 +617,33 @@ pub async fn away_matches(
         .into_iter()
         .map(|row| (row.club_id, row.matches))
         .collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FinalRow {
+    pub club_id: Uuid,
+    pub division: i16,
+    pub position: i16,
+    pub league_prize: i64,
+    pub cup_prize: i64,
+}
+
+pub async fn final_standings(
+    executor: impl PgExecutor<'_>,
+    season_id: Uuid,
+) -> Result<Vec<FinalRow>, sqlx::Error> {
+    sqlx::query_as!(
+        FinalRow,
+        r#"
+        SELECT
+            club_id, division, final_position AS "position!",
+            league_prize AS "league_prize!", cup_prize AS "cup_prize!"
+        FROM season_clubs
+        WHERE season_id = $1 AND final_position IS NOT NULL
+        ORDER BY division, final_position
+        "#,
+        season_id,
+    )
+    .fetch_all(executor)
+    .await
 }

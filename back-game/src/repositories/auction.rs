@@ -169,6 +169,7 @@ pub async fn free_agents(
         FROM players p
         WHERE p.league_id = $1
           AND p.club_id IS NULL
+          AND p.retired_at IS NULL
           AND NOT EXISTS (
               SELECT 1 FROM auction_lots l WHERE l.player_id = p.id AND l.status = 'open'
           )
@@ -496,6 +497,23 @@ pub async fn on_sale(
     .await
 }
 
+pub async fn market_busy(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT (
+            EXISTS (SELECT 1 FROM auction_lots WHERE league_id = $1 AND status = 'open')
+            OR EXISTS (SELECT 1 FROM transfer_offers WHERE league_id = $1 AND status = 'pending')
+        ) AS "busy!"
+        "#,
+        league_id,
+    )
+    .fetch_one(executor)
+    .await
+}
+
 pub async fn in_open_lot(
     executor: impl PgExecutor<'_>,
     player_id: Uuid,
@@ -514,6 +532,7 @@ pub struct ActiveLeague {
     pub source_league: String,
     pub preparation_started_at: DateTime<Utc>,
     pub season_id: Uuid,
+    pub season_number: i16,
     pub starts_on: NaiveDate,
 }
 
@@ -525,7 +544,7 @@ pub async fn active_leagues(
         r#"
         SELECT
             l.id, l.source_league, l.preparation_started_at AS "preparation_started_at!",
-            s.id AS season_id, s.starts_on
+            s.id AS season_id, s.number AS season_number, s.starts_on
         FROM leagues l
         JOIN seasons s ON s.league_id = l.id
         WHERE l.status IN ('preparation', 'season')
@@ -567,7 +586,7 @@ pub async fn active_league(
         r#"
         SELECT
             l.id, l.source_league, l.preparation_started_at AS "preparation_started_at!",
-            s.id AS season_id, s.starts_on
+            s.id AS season_id, s.number AS season_number, s.starts_on
         FROM leagues l
         JOIN seasons s ON s.league_id = l.id
         WHERE l.id = $1

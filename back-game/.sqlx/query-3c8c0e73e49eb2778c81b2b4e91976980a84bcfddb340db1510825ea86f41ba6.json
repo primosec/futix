@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE players p\n        SET age = u.age, velocidade = u.velocidade, finalizacao = u.finalizacao, passe = u.passe,\n            drible = u.drible, defesa = u.defesa, fisico = u.fisico, goleiro = u.goleiro,\n            condition = u.condition, injured_for = u.injured_for, xp = u.xp,\n            idle_matches = u.idle_matches, academy_seasons = u.academy_seasons, updated_at = now()\n        FROM UNNEST(\n            $2::uuid[], $3::int2[], $4::int2[], $5::int2[], $6::int2[], $7::int2[], $8::int2[],\n            $9::int2[], $10::int2[], $11::int2[], $12::int2[], $13::int4[], $14::int2[], $15::int2[]\n        ) AS u (\n            id, age, velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,\n            condition, injured_for, xp, idle_matches, academy_seasons\n        )\n        WHERE p.league_id = $1 AND p.id = u.id\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int4Array",
+        "Int2Array",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3c8c0e73e49eb2778c81b2b4e91976980a84bcfddb340db1510825ea86f41ba6"
+}

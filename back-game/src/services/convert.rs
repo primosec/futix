@@ -29,6 +29,8 @@ pub enum DataError {
     UnknownCompetition(String),
     #[error("unknown stored ledger entry {0:?}")]
     UnknownEntryKind(String),
+    #[error("club {0} has no final standing")]
+    MissingStanding(Uuid),
     #[error(transparent)]
     Player(#[from] PlayerError),
     #[error(transparent)]
@@ -107,6 +109,7 @@ pub fn lineup_plan(row: &LineupRow) -> Result<LineupPlan, DataError> {
 pub fn player_update(player: &RosterPlayer) -> PlayerUpdate {
     PlayerUpdate {
         id: player.squad.id.as_uuid(),
+        age: i16::from(player.squad.player.age()),
         ratings: ratings(player.squad.player.attributes()),
         condition: i16::from(player.squad.condition.value()),
         injured_for: i16::from(player.injured_for),

@@ -163,3 +163,18 @@ pub async fn locked(
     .fetch_one(executor)
     .await
 }
+
+pub async fn clear(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    club_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM lineups WHERE league_id = $1 AND club_id = $2",
+        league_id,
+        club_id,
+    )
+    .execute(connection)
+    .await
+    .map(|_| ())
+}

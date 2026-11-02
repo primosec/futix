@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            club_id, division, final_position AS \"position!\",\n            league_prize AS \"league_prize!\", cup_prize AS \"cup_prize!\"\n        FROM season_clubs\n        WHERE season_id = $1 AND final_position IS NOT NULL\n        ORDER BY division, final_position\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "division",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "division"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "position!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "final_position"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "league_prize!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "league_prize"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "cup_prize!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "cup_prize"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "16e6bfb7574bf953fcc56baf71e53a4497bc80eb8b6a28bbc7df82648c288af8"
+}

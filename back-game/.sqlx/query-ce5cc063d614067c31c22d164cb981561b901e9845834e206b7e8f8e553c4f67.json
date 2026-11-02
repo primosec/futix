@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            p.id, p.catalog_player_id, p.name, p.age, p.primary_position, p.alternative_positions,\n            p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa, p.fisico, p.goleiro\n        FROM players p\n        WHERE p.league_id = $1\n          AND p.club_id IS NULL\n          AND NOT EXISTS (\n              SELECT 1 FROM auction_lots l WHERE l.player_id = p.id AND l.status = 'open'\n          )\n        ORDER BY p.id\n        ",
+  "query": "\n        SELECT\n            p.id, p.catalog_player_id, p.name, p.age, p.primary_position, p.alternative_positions,\n            p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa, p.fisico, p.goleiro\n        FROM players p\n        WHERE p.league_id = $1\n          AND p.club_id IS NULL\n          AND p.retired_at IS NULL\n          AND NOT EXISTS (\n              SELECT 1 FROM auction_lots l WHERE l.player_id = p.id AND l.status = 'open'\n          )\n        ORDER BY p.id\n        ",
   "describe": {
     "columns": [
       {
@@ -168,5 +168,5 @@
       false
     ]
   },
-  "hash": "5dcbfbb2b4f13f41259672d5d19b3cc211a9244d4e68189d0fde812b435cbfa1"
+  "hash": "ce5cc063d614067c31c22d164cb981561b901e9845834e206b7e8f8e553c4f67"
 }

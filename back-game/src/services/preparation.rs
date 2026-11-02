@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rand::rngs::ChaCha8Rng;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{
@@ -99,36 +99,71 @@ pub async fn start(
         return Err(LeaguesError::NotInSetup);
     }
 
-    let plan = plan_season(&clubs, starts_on, &mut rng)?;
-    let season_id = seasons::insert(&mut transaction, league_id, FIRST_SEASON, starts_on).await?;
-    seasons::insert_clubs(&mut transaction, league_id, season_id, &plan.clubs).await?;
-    seasons::insert_fixtures(&mut transaction, league_id, season_id, &plan.fixtures).await?;
-    seasons::insert_cup_slots(&mut transaction, league_id, season_id, &plan.cup).await?;
-    let club_ids: Vec<Uuid> = clubs.iter().map(|club| club.id).collect();
-    let everyone = world::club_players(&mut *transaction, league_id, &club_ids).await?;
-    let budgets = fixed_budgets(&clubs, &everyone)?;
-    seasons::record_budgets(&mut transaction, season_id, &budgets).await?;
-    let entries: Vec<NewEntry> = budgets
+    let season = schedule_season(
+        &mut transaction,
+        league_id,
+        FIRST_SEASON,
+        starts_on,
+        &clubs,
+        &mut rng,
+    )
+    .await?;
+    let entries: Vec<NewEntry> = season
+        .budgets
         .iter()
-        .map(|(club_id, amount)| NewEntry {
-            club_id: *club_id,
-            kind: FIXED_BUDGET,
-            amount: *amount,
-            match_id: None,
-            lot_id: None,
-            offer_id: None,
-        })
+        .map(|(club_id, amount)| budget_entry(*club_id, *amount))
         .collect();
-    ledger::post(&mut transaction, league_id, season_id, &entries).await?;
+    ledger::post(&mut transaction, league_id, season.id, &entries).await?;
     transaction.commit().await?;
     tracing::info!(
         %league_id,
         released = released.len(),
         %starts_on,
-        fixtures = plan.fixtures.len(),
+        fixtures = season.fixtures,
         "preparation started"
     );
     leagues::find(pool, owner, league_id).await
+}
+
+pub(super) struct ScheduledSeason {
+    pub(super) id: Uuid,
+    pub(super) budgets: Vec<(Uuid, i64)>,
+    pub(super) fixtures: usize,
+}
+
+pub(super) async fn schedule_season(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    number: i16,
+    starts_on: NaiveDate,
+    clubs: &[ClubLock],
+    rng: &mut ChaCha8Rng,
+) -> Result<ScheduledSeason, LeaguesError> {
+    let plan = plan_season(clubs, starts_on, rng)?;
+    let season_id = seasons::insert(&mut *connection, league_id, number, starts_on).await?;
+    seasons::insert_clubs(&mut *connection, league_id, season_id, &plan.clubs).await?;
+    seasons::insert_fixtures(&mut *connection, league_id, season_id, &plan.fixtures).await?;
+    seasons::insert_cup_slots(&mut *connection, league_id, season_id, &plan.cup).await?;
+    let club_ids: Vec<Uuid> = clubs.iter().map(|club| club.id).collect();
+    let everyone = world::club_players(&mut *connection, league_id, &club_ids).await?;
+    let budgets = fixed_budgets(clubs, &everyone)?;
+    seasons::record_budgets(&mut *connection, season_id, &budgets).await?;
+    Ok(ScheduledSeason {
+        id: season_id,
+        budgets,
+        fixtures: plan.fixtures.len(),
+    })
+}
+
+pub(super) const fn budget_entry(club_id: Uuid, amount: i64) -> NewEntry {
+    NewEntry {
+        club_id,
+        kind: FIXED_BUDGET,
+        amount,
+        match_id: None,
+        lot_id: None,
+        offer_id: None,
+    }
 }
 
 pub(super) fn cut_to_squad_limit(rows: &[PlayerRow]) -> Result<Vec<Uuid>, DataError> {

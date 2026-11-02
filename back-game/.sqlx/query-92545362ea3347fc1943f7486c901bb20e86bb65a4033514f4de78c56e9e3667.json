@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            l.id, l.source_league, l.preparation_started_at AS \"preparation_started_at!\",\n            s.id AS season_id, s.starts_on\n        FROM leagues l\n        JOIN seasons s ON s.league_id = l.id\n        WHERE l.status IN ('preparation', 'season')\n          AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)\n        ORDER BY l.id\n        ",
+  "query": "\n        SELECT\n            l.id, l.source_league, l.preparation_started_at AS \"preparation_started_at!\",\n            s.id AS season_id, s.number AS season_number, s.starts_on\n        FROM leagues l\n        JOIN seasons s ON s.league_id = l.id\n        WHERE l.status IN ('preparation', 'season')\n          AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)\n        ORDER BY l.id\n        ",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "season_number",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "seasons",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "starts_on",
         "type_info": "Date",
         "origin": {
@@ -67,8 +78,9 @@
       false,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "2e0042bcf0c207706814a0e2668ab912087669f60f9d9985afe047eb3ce5c6bd"
+  "hash": "92545362ea3347fc1943f7486c901bb20e86bb65a4033514f4de78c56e9e3667"
 }

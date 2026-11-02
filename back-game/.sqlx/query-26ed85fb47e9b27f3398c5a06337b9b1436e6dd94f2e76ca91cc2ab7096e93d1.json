@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM lineups WHERE league_id = $1 AND club_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "26ed85fb47e9b27f3398c5a06337b9b1436e6dd94f2e76ca91cc2ab7096e93d1"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE clubs c SET division = d.division\n        FROM UNNEST($2::uuid[], $3::int2[]) AS d (club_id, division)\n        WHERE c.league_id = $1 AND c.id = d.club_id AND c.division <> d.division\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8cc7c6999e782a1a0f53515c553e6883db4e63b7a8c31d0cdb0e8ac72bf0833"
+}

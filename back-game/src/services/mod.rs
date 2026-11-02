@@ -13,3 +13,5 @@ pub mod preparation;
 pub mod seasons;
 pub mod squads;
 pub mod throttle;
+pub mod titles;
+pub mod turnover;

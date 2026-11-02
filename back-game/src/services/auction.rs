@@ -22,7 +22,7 @@ use crate::{
             minimum_increment, starting_bid,
         },
         matchday::{ABSENT_AFTER_DAYS, AI_FORMATION},
-        player::{Player, PlayerId},
+        player::{MAX_AGE, Player, PlayerId},
         progression::Progress,
         roster::{MAX_SQUAD, Role, Roster, RosterPlayer},
         schedule, setup,
@@ -214,7 +214,7 @@ async fn open_day(
     for band in daily_lots(weekday(today)) {
         let Some((player_id, player, origin, base)) = draw(
             &mut transaction,
-            league.id,
+            league,
             *band,
             &mut free,
             &domestic,
@@ -357,7 +357,7 @@ async fn player_is_base(
 
 async fn draw(
     connection: &mut PgConnection,
-    league_id: Uuid,
+    league: &ActiveLeague,
     band: Band,
     free: &mut Vec<(LotPlayer, Player)>,
     domestic: &[String],
@@ -371,7 +371,7 @@ async fn draw(
         .collect();
     let (lowest, highest) = band.bounds();
     let catalog =
-        auction::catalog_count(connection, league_id, i16::from(lowest), i16::from(highest))
+        auction::catalog_count(connection, league.id, i16::from(lowest), i16::from(highest))
             .await?;
     let local = i64::try_from(in_band.len()).map_err(|_| LeaguesError::Schedule)?;
     let total = local + catalog;
@@ -392,9 +392,9 @@ async fn draw(
             agent.catalog_player_id.is_none(),
         )));
     }
-    let Some(row) = auction::catalog_pick(
+    let Some(mut row) = auction::catalog_pick(
         connection,
-        league_id,
+        league.id,
         i16::from(lowest),
         i16::from(highest),
         pick - local,
@@ -403,6 +403,10 @@ async fn draw(
     else {
         return Ok(None);
     };
+    row.age = row
+        .age
+        .saturating_add(league.season_number.saturating_sub(1))
+        .min(i16::from(MAX_AGE));
     let (catalog_id, player) = squads::catalog_player(&row)?;
     let origin = if domestic.contains(&row.league) {
         Origin::Domestic
@@ -422,7 +426,7 @@ async fn draw(
         return Ok(None);
     };
     new_player.club_id = None;
-    let player_id = world::insert_free_player(connection, league_id, &new_player).await?;
+    let player_id = world::insert_free_player(connection, league.id, &new_player).await?;
     Ok(Some((player_id, player, origin, false)))
 }
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE leagues\n        SET status = 'preparation', preparation_started_at = $2\n        WHERE id = $1 AND status = 'season'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d852f967adbfcaa08345cda44dd3a57f83d596a8c19977da7ed79c1e693ffbc"
+}

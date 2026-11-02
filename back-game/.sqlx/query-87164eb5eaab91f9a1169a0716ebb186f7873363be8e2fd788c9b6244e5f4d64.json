@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            s.number AS season, t.competition, t.division, t.club_id, t.club_name,\n            t.coach_id, u.display_name AS \"coach_name?\"\n        FROM titles t\n        JOIN seasons s ON s.id = t.season_id\n        LEFT JOIN users u ON u.id = t.coach_id\n        WHERE t.league_id = $1\n        ORDER BY s.number DESC, t.competition DESC, t.division\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "season",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "seasons",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "competition",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles",
+            "name": "competition"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "division",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "titles",
+            "name": "division"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "titles",
+            "name": "club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "club_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles",
+            "name": "club_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "coach_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "titles",
+            "name": "coach_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "coach_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "87164eb5eaab91f9a1169a0716ebb186f7873363be8e2fd788c9b6244e5f4d64"
+}

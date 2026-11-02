@@ -47,23 +47,25 @@ A API sobe em `http://127.0.0.1:8080`:
 | `POST /v1/auth/login` | Entra com e-mail e senha (`200` + cookie); 5 erros seguidos bloqueiam o e-mail por 15 minutos (`429`) |
 | `POST /v1/auth/logout` | Encerra a sessão (`204`) |
 | `GET /v1/me` | Usuário logado |
+| `GET /v1/me/trophies` | Galeria do técnico logado: os títulos de todas as ligas, com o clube em que cada um foi ganho |
 | `POST /v1/invites` | Cria um convite (só administrador) |
 | `GET /v1/catalog/leagues` | Ligas da base, com quantos clubes faltam em cada divisão se ela for a liga de origem |
 | `GET /v1/catalog/leagues/{league}/teams` | Times de uma liga da base, do mais forte para o mais fraco |
 | `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga (nome, modo `real` ou `base` e liga de origem) com Série A e Série B de 20 clubes e devolve o código |
 | `POST /v1/leagues/join` | Entra numa liga pelo código |
-| `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o início da preparação e a segunda da estreia |
+| `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o número da temporada, o início da preparação e a segunda da estreia |
 | `GET /v1/leagues/{id}/preparation` | Prévia: a segunda da estreia se a preparação começar agora e quantos dias ela terá (de 1 a 7) |
 | `POST /v1/leagues/{id}/preparation` | O criador encerra a montagem e inicia a preparação; a estreia é a segunda seguinte. As duas divisões precisam ter 20 clubes. Os clubes sem técnico ficam com 26 jogadores, e os jogos da temporada são sorteados e guardados com as datas |
-| `GET /v1/leagues/{id}/matches` | Jogos da temporada por data e hora, com placar dos já jogados e filtros `division` e `club_id`; os da copa ficam sem clubes até o fim do turno |
-| `GET /v1/leagues/{id}/standings` | Classificação das duas divisões (pontos, vitórias, saldo, gols pró, confronto direto e sorteio) |
+| `GET /v1/leagues/{id}/matches` | Jogos da temporada por data e hora, com placar dos já jogados e filtros `season`, `division` e `club_id`; os da copa ficam sem clubes até o fim do turno. Sem `season`, a temporada atual |
+| `GET /v1/leagues/{id}/standings` | Classificação das duas divisões (pontos, vitórias, saldo, gols pró, confronto direto e sorteio), da temporada atual ou da temporada `season` |
+| `GET /v1/leagues/{id}/titles` | Campeões de cada temporada encerrada (Série A, Série B e copa), com o técnico do clube naquele dia |
 | `GET /v1/leagues/{id}/clubs` | Clubes da liga, com divisão, técnico, tamanho do elenco e força |
 | `POST /v1/leagues/{id}/clubs` | Completa uma divisão com um time da base (só o criador, na montagem) |
 | `GET /v1/leagues/{id}/clubs/{club_id}`, `PUT` | Um clube; o `PUT` troca o clube por outro time da base (só o criador, na montagem, e só se o clube não tiver técnico) |
-| `POST /v1/leagues/{id}/clubs/{club_id}/claim` | O técnico assume um clube livre (um por técnico) |
+| `POST /v1/leagues/{id}/clubs/{club_id}/claim` | O técnico assume um clube livre (um por técnico). Na preparação depois de uma temporada, quem já tem clube troca por um livre, e o antigo fica com a IA |
 | `GET /v1/leagues/{id}/clubs/{club_id}/players` | Elenco do clube por posição: overall, os 7 atributos, condição, lesão e revelação |
 | `GET /v1/leagues/{id}/clubs/{club_id}/lineup`, `PUT` | Escalação do clube (formação, tática, 11 titulares na ordem da formação, banco e limite de cansaço). Só o técnico vê, a não ser na preparação, e sem escalação salva vem a sugestão da IA. O `PUT` salva (só o técnico, fora da montagem) e fica travado das 19h até o jogo do dia ser jogado |
-| `GET /v1/leagues/{id}/clubs/{club_id}/finances` | Cofre do clube (só o técnico): saldo, dinheiro preso em lances e ofertas, disponível, totais da temporada por tipo e o extrato (verba fixa, ingressos, patrocínio, despesas, compras e vendas) |
+| `GET /v1/leagues/{id}/clubs/{club_id}/finances` | Cofre do clube (só o técnico): saldo, dinheiro preso em lances e ofertas, disponível, totais da temporada por tipo e o extrato da temporada (saldo anterior, prêmios, verba fixa, ingressos, patrocínio, despesas, compras e vendas) |
 | `GET /v1/leagues/{id}/auction` | Leilão do dia: lotes abertos (jogador, origem, lance inicial, mínimo, líder e, se foi posto à venda, o vendedor) e os fechados nas últimas 24 horas |
 | `POST /v1/leagues/{id}/auction/lots/{lot_id}/bids` | Lance do técnico (`amount`); o dinheiro fica preso enquanto ele está na frente, e a IA responde na hora até o teto dela |
 | `POST /v1/leagues/{id}/clubs/{club_id}/players/{player_id}/sale` | O técnico põe o jogador à venda (`asking_price` opcional): lote de 24 horas pela curva nacional ou pelo preço pedido, se maior; sem lance, ele fica no clube |
@@ -107,7 +109,8 @@ O servidor roda junto um agendador que acorda a cada 30 segundos e, no horário 
 - à meia-noite da segunda da estreia, coloca a liga na temporada e corta para 26 os elencos que passaram do limite;
 - às 20h de cada dia, joga os jogos do dia com a escalação do técnico (ou a da IA, para clubes sem técnico e técnicos há mais de 3 dias sem entrar), atualiza cansaço, lesões e evolução dos jogadores e deixa descansar quem não jogou;
 - em cada jogo, credita o ingresso (80% mandante, 20% visitante) e o patrocínio com o bônus pelo resultado, com 20% a mais na copa; no domingo, cobra as despesas da semana; no último dia, guarda a posição final e os prêmios da liga e da copa para a temporada seguinte;
-- depois da rodada 19, monta a copa com os 8 primeiros da Série A, e cada fase seguinte quando a anterior termina.
+- depois da rodada 19, monta a copa com os 8 primeiros da Série A, e cada fase seguinte quando a anterior termina;
+- à meia-noite da segunda depois da final, faz a virada: caem 4 e sobem 4, todos envelhecem e alguns se aposentam, cada clube recebe uma revelação da base, o cofre recomeça com 20% do saldo, os prêmios e a verba nova, e a liga entra na preparação da temporada seguinte, que estreia na outra segunda. A virada espera o mercado fechar.
 
 Se o servidor ficar fora do ar, ao voltar ele joga os dias atrasados em ordem. Cada dia de cada liga é uma transação, então nada fica pela metade.
 

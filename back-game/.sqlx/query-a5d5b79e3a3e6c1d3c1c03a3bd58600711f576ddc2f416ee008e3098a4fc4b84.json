@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE players p\n        SET club_id = NULL, age = r.age, retired_at = $4, updated_at = now()\n        FROM UNNEST($2::uuid[], $3::int2[]) AS r (id, age)\n        WHERE p.league_id = $1 AND p.id = r.id AND p.retired_at IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int2Array",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a5d5b79e3a3e6c1d3c1c03a3bd58600711f576ddc2f416ee008e3098a4fc4b84"
+}

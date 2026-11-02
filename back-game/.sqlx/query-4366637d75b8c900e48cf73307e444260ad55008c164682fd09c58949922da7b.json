@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO titles (league_id, season_id, competition, division, club_id, club_name, coach_id)\n        SELECT $1, $2, t.competition, t.division, c.id, c.name, c.coach_id\n        FROM UNNEST($3::text[], $4::int2[], $5::uuid[]) AS t (competition, division, club_id)\n        JOIN clubs c ON c.league_id = $1 AND c.id = t.club_id\n        ON CONFLICT ON CONSTRAINT uq_titles_season DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "Int2Array",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4366637d75b8c900e48cf73307e444260ad55008c164682fd09c58949922da7b"
+}
