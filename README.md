@@ -53,9 +53,10 @@ A API sobe em `http://127.0.0.1:8080`:
 | `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga (nome, modo `real` ou `base` e liga de origem) com Série A e Série B de 20 clubes e devolve o código |
 | `POST /v1/leagues/join` | Entra numa liga pelo código |
 | `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o início da preparação e a segunda da estreia |
-| `GET /v1/leagues/{id}/preparation` | As segundas possíveis para a estreia (as 4 primeiras com 7 dias completos de preparação) |
-| `POST /v1/leagues/{id}/preparation` | O criador encerra a montagem e inicia a preparação, com a segunda da estreia (`season_starts_on`, opcional; sem ela, a primeira opção). As duas divisões precisam ter 20 clubes. Os clubes sem técnico ficam com 26 jogadores, e os jogos da temporada são sorteados e guardados com as datas |
-| `GET /v1/leagues/{id}/matches` | Jogos da temporada por data e hora, com filtros `division` e `club_id`; os da copa ficam sem clubes até o fim do turno |
+| `GET /v1/leagues/{id}/preparation` | Prévia: a segunda da estreia se a preparação começar agora e quantos dias ela terá (de 1 a 7) |
+| `POST /v1/leagues/{id}/preparation` | O criador encerra a montagem e inicia a preparação; a estreia é a segunda seguinte. As duas divisões precisam ter 20 clubes. Os clubes sem técnico ficam com 26 jogadores, e os jogos da temporada são sorteados e guardados com as datas |
+| `GET /v1/leagues/{id}/matches` | Jogos da temporada por data e hora, com placar dos já jogados e filtros `division` e `club_id`; os da copa ficam sem clubes até o fim do turno |
+| `GET /v1/leagues/{id}/standings` | Classificação das duas divisões (pontos, vitórias, saldo, gols pró, confronto direto e sorteio) |
 | `GET /v1/leagues/{id}/clubs` | Clubes da liga, com divisão, técnico, tamanho do elenco e força |
 | `POST /v1/leagues/{id}/clubs` | Completa uma divisão com um time da base (só o criador, na montagem) |
 | `GET /v1/leagues/{id}/clubs/{club_id}`, `PUT` | Um clube; o `PUT` troca o clube por outro time da base (só o criador, na montagem, e só se o clube não tiver técnico) |
@@ -87,7 +88,16 @@ cargo run --bin invite -- admin
 
 O comando mostra o código do convite uma vez (no banco fica só o hash). Ele vale 7 dias e serve para um cadastro. Depois disso, o administrador cria os convites dos amigos pela API (`POST /v1/invites`).
 
-`Ctrl+C` encerra de forma graciosa: para de aceitar conexões, termina as que estão em andamento e fecha o pool do banco.
+`Ctrl+C` encerra de forma graciosa: para de aceitar conexões, termina as que estão em andamento, espera o agendador terminar o que estiver fazendo e fecha o pool do banco.
+
+## Agendador
+
+O servidor roda junto um agendador que acorda a cada 30 segundos e, no horário de Brasília:
+- à meia-noite da segunda da estreia, coloca a liga na temporada e corta para 26 os elencos que passaram do limite;
+- às 20h de cada dia, joga os jogos do dia, atualiza cansaço, lesões e evolução dos jogadores e deixa descansar quem não jogou;
+- depois da rodada 19, monta a copa com os 8 primeiros da Série A, e cada fase seguinte quando a anterior termina.
+
+Se o servidor ficar fora do ar, ao voltar ele joga os dias atrasados em ordem. Cada dia de cada liga é uma transação, então nada fica pela metade.
 
 ## Importar a base da EA
 

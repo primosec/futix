@@ -15,7 +15,6 @@ use crate::{
         league::{ClubMode, LeagueCode, LeagueError, LeagueName, LeagueStatus},
         player::{Player, PlayerError},
         roster::ReleaseError,
-        schedule::StartError,
         setup::{self, Candidate, DIVISION_CLUBS},
     },
     repositories::{
@@ -70,8 +69,6 @@ pub enum LeaguesError {
     NotInPreparation,
     #[error(transparent)]
     Release(#[from] ReleaseError),
-    #[error(transparent)]
-    SeasonStart(#[from] StartError),
     #[error("the season could not be scheduled")]
     Schedule,
     #[error("could not find a free league code")]

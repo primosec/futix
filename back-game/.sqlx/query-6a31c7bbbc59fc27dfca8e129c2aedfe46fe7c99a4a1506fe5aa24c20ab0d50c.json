@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, starts_on, days_played FROM seasons\n        WHERE league_id = $1\n        ORDER BY number DESC\n        LIMIT 1\n        FOR UPDATE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "seasons",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "starts_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "seasons",
+            "name": "starts_on"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "days_played",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "seasons",
+            "name": "days_played"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6a31c7bbbc59fc27dfca8e129c2aedfe46fe7c99a4a1506fe5aa24c20ab0d50c"
+}

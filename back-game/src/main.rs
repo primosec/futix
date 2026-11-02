@@ -1,11 +1,11 @@
 use anyhow::Context;
 use back_game::{
     config::{self, Config},
-    db, http,
+    db, http, scheduler,
     state::AppState,
     telemetry,
 };
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::watch};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -15,16 +15,24 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let pool = db::connect(&config.database_url).await?;
 
+    let state = AppState::new(pool.clone());
+    let (stop, stopped) = watch::channel(false);
+    let scheduler = tokio::spawn(scheduler::run(pool.clone(), state.clock.clone(), stopped));
+
     let listener = TcpListener::bind(config.bind_addr)
         .await
         .with_context(|| format!("failed to bind {}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, "server listening");
 
-    axum::serve(listener, http::router(AppState::new(pool.clone())))
+    axum::serve(listener, http::router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
         .context("server error")?;
 
+    if stop.send(true).is_err() {
+        tracing::warn!("scheduler was already stopped");
+    }
+    scheduler.await.context("scheduler task failed")?;
     pool.close().await;
     tracing::info!("server stopped");
     Ok(())

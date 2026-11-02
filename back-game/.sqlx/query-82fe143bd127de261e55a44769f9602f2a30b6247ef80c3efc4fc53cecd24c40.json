@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT l.id\n        FROM leagues l\n        JOIN seasons s ON s.league_id = l.id\n        WHERE l.status = 'preparation'\n          AND s.starts_on <= $1\n          AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)\n        ORDER BY l.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leagues",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "82fe143bd127de261e55a44769f9602f2a30b6247ef80c3efc4fc53cecd24c40"
+}

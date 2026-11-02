@@ -10,52 +10,19 @@ use axum::{
     http::{Method, StatusCode},
 };
 use back_game::domain::{account::Role, calendar::GAME_TIME_ZONE};
-use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, Timelike, Utc, Weekday};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Timelike, Utc, Weekday};
 use chrono_tz::Tz;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    FakeLeague, Reply, SEEDED_LEAGUE, TestDb, database, seed_catalog, seed_league, send, signed_up,
+    FakeLeague, Reply, SEEDED_LEAGUE, TestDb, database, grow_squad, seed_catalog, seed_league,
+    send, signed_up,
 };
-
-const EXTRA_POSITIONS: [&str; 14] = [
-    "GOL", "LD", "ZAG", "ZAG", "LE", "VOL", "MC", "MC", "MEI", "PD", "PE", "ATA", "ATA", "GOL",
-];
 
 struct League {
     id: String,
     code: String,
-}
-
-async fn grow_squad(pool: &PgPool, team: &str, first_id: i32) {
-    sqlx::query(
-        r"
-        INSERT INTO catalog_players (
-            ea_id, name, age, primary_position,
-            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
-            overall, ea_overall, nation, league, team
-        )
-        SELECT
-            $2 + s,
-            'Reserva ' || $1 || ' ' || s,
-            22,
-            p.position,
-            r.rating, r.rating, r.rating, r.rating, r.rating, r.rating,
-            CASE WHEN p.position = 'GOL' THEN r.rating ELSE 10 END,
-            r.rating, r.rating, 'Teste', $3, $1
-        FROM generate_series(1, array_length($4::text[], 1)) AS s
-        CROSS JOIN LATERAL (SELECT ($4::text[])[s] AS position) AS p
-        CROSS JOIN LATERAL (SELECT (50 + s)::smallint AS rating) AS r
-        ",
-    )
-    .bind(team)
-    .bind(first_id)
-    .bind(SEEDED_LEAGUE)
-    .bind(EXTRA_POSITIONS.as_slice())
-    .execute(pool)
-    .await
-    .expect("add reserves to a catalog team");
 }
 
 async fn create(app: &Router, session: &str, mode: &str, source: &str) -> League {
@@ -107,16 +74,12 @@ async fn club_id(app: &Router, session: &str, league: &League, name: &str) -> St
 }
 
 async fn start(app: &Router, session: &str, league: &League) -> Reply {
-    start_on(app, session, league, json!({})).await
-}
-
-async fn start_on(app: &Router, session: &str, league: &League, body: Value) -> Reply {
     send(
         app,
         Method::POST,
         &format!("/v1/leagues/{}/preparation", league.id),
         Some(session),
-        Some(body),
+        None,
     )
     .await
 }
@@ -227,7 +190,7 @@ async fn the_owner_starts_the_preparation_and_clubs_without_a_coach_keep_twenty_
     assert_eq!(starts_on.weekday(), Weekday::Mon);
     let today = started_at.with_timezone(&GAME_TIME_ZONE).date_naive();
     let wait = (starts_on - today).num_days();
-    assert!((7..14).contains(&wait), "{wait}");
+    assert!((1..=7).contains(&wait), "{wait}");
 
     let ai_club = club_id(&app, &owner, &league, "A 01").await;
     assert_eq!(squad(&app, &owner, &league, &ai_club).await.len(), 26);
@@ -413,58 +376,30 @@ async fn base_squads_start_the_preparation_untouched() {
 }
 
 #[tokio::test]
-async fn the_owner_picks_the_monday_the_season_starts() {
+async fn the_season_starts_on_the_next_monday_within_a_week() {
     let db = database().await;
     seed_catalog(&db.pool).await;
-    let app = db.app();
+    let wednesday_morning_in_brasilia: DateTime<Utc> =
+        "2026-11-04T13:00:00Z".parse().expect("timestamp");
+    let app = db.app_at(wednesday_morning_in_brasilia);
     let owner = signed_up(&db, &app, "dono@exemplo.com", Role::Player).await;
     let league = create(&app, &owner, "base", SEEDED_LEAGUE).await;
     let path = format!("/v1/leagues/{}/preparation", league.id);
 
-    let today = Utc::now().with_timezone(&GAME_TIME_ZONE).date_naive();
-    let reply = send(&app, Method::GET, &path, Some(&owner), None).await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    let options: Vec<NaiveDate> = reply.body["season_start_options"]
-        .as_array()
-        .expect("options")
-        .iter()
-        .map(date)
-        .collect();
-    assert_eq!(options.len(), 4);
-    let first = *options.first().expect("an option");
-    assert!((7..14).contains(&(first - today).num_days()));
-    for (index, option) in options.iter().enumerate() {
-        assert_eq!(option.weekday(), Weekday::Mon);
-        let weeks = u64::try_from(index).expect("small index") * 7;
-        assert_eq!(first.checked_add_days(Days::new(weeks)), Some(*option));
-    }
+    let preview = send(&app, Method::GET, &path, Some(&owner), None).await;
+    assert_eq!(preview.status, StatusCode::OK, "{}", preview.body);
+    assert_eq!(
+        preview.body,
+        json!({"season_starts_on": "2026-11-09", "preparation_days": 5})
+    );
 
-    let tuesday = first.succ_opt().expect("a day later");
-    let too_soon = first.checked_sub_days(Days::new(7)).expect("a week before");
-    let too_late = first
-        .checked_add_days(Days::new(28))
-        .expect("four weeks later");
-    for value in [
-        tuesday.to_string(),
-        too_soon.to_string(),
-        too_late.to_string(),
-        "16/11/2026".to_owned(),
-    ] {
-        let refused = start_on(&app, &owner, &league, json!({"season_starts_on": value})).await;
-        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
-        assert_eq!(refused.body["code"], "invalid_season_start");
-    }
-
-    let third = *options.get(2).expect("a third option");
-    let started = start_on(
-        &app,
-        &owner,
-        &league,
-        json!({"season_starts_on": third.to_string()}),
-    )
-    .await;
+    let started = start(&app, &owner, &league).await;
     assert_eq!(started.status, StatusCode::OK, "{}", started.body);
-    assert_eq!(date(&started.body["season_starts_on"]), third);
+    assert_eq!(started.body["season_starts_on"], "2026-11-09");
+    assert_eq!(
+        started.body["preparation_started_at"],
+        "2026-11-04T13:00:00Z"
+    );
 
     let closed = send(&app, Method::GET, &path, Some(&owner), None).await;
     assert_eq!(closed.status, StatusCode::CONFLICT);

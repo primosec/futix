@@ -48,6 +48,65 @@ pub struct MatchRow {
     pub home_name: Option<String>,
     pub away_club_id: Option<Uuid>,
     pub away_name: Option<String>,
+    pub home_goals: Option<i16>,
+    pub away_goals: Option<i16>,
+    pub home_penalties: Option<i16>,
+    pub away_penalties: Option<i16>,
+    pub played_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeasonLock {
+    pub id: Uuid,
+    pub starts_on: NaiveDate,
+    pub days_played: i16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeasonClubRow {
+    pub club_id: Uuid,
+    pub name: String,
+    pub division: i16,
+    pub draw_rank: i16,
+    pub cup_seed: Option<i16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DayMatch {
+    pub id: Uuid,
+    pub competition: String,
+    pub home_club_id: Uuid,
+    pub away_club_id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MatchResult {
+    pub id: Uuid,
+    pub home_goals: i16,
+    pub away_goals: i16,
+    pub home_penalties: Option<i16>,
+    pub away_penalties: Option<i16>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeagueResult {
+    pub division: i16,
+    pub home_club_id: Uuid,
+    pub away_club_id: Uuid,
+    pub home_goals: i16,
+    pub away_goals: i16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CupMatch {
+    pub id: Uuid,
+    pub round: i16,
+    pub home_club_id: Option<Uuid>,
+    pub away_club_id: Option<Uuid>,
+    pub home_goals: Option<i16>,
+    pub away_goals: Option<i16>,
+    pub home_penalties: Option<i16>,
+    pub away_penalties: Option<i16>,
 }
 
 pub async fn insert(
@@ -191,7 +250,8 @@ pub async fn matches(
         r#"
         SELECT
             m.id, m.competition, m.division, m.round, m.slot, m.kickoff_at,
-            m.home_club_id, h.name AS "home_name?", m.away_club_id, a.name AS "away_name?"
+            m.home_club_id, h.name AS "home_name?", m.away_club_id, a.name AS "away_name?",
+            m.home_goals, m.away_goals, m.home_penalties, m.away_penalties, m.played_at
         FROM matches m
         LEFT JOIN clubs h ON h.id = m.home_club_id
         LEFT JOIN clubs a ON a.id = m.away_club_id
@@ -208,4 +268,234 @@ pub async fn matches(
     )
     .fetch_all(executor)
     .await
+}
+
+pub async fn starting_leagues(
+    executor: impl PgExecutor<'_>,
+    today: NaiveDate,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT l.id
+        FROM leagues l
+        JOIN seasons s ON s.league_id = l.id
+        WHERE l.status = 'preparation'
+          AND s.starts_on <= $1
+          AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)
+        ORDER BY l.id
+        "#,
+        today,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+pub async fn playing_leagues(
+    executor: impl PgExecutor<'_>,
+    season_days: i16,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT l.id
+        FROM leagues l
+        JOIN seasons s ON s.league_id = l.id
+        WHERE l.status = 'season'
+          AND s.days_played < $1
+          AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)
+        ORDER BY l.id
+        "#,
+        season_days,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+pub async fn lock_current(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+) -> Result<Option<SeasonLock>, sqlx::Error> {
+    sqlx::query_as!(
+        SeasonLock,
+        r#"
+        SELECT id, starts_on, days_played FROM seasons
+        WHERE league_id = $1
+        ORDER BY number DESC
+        LIMIT 1
+        FOR UPDATE
+        "#,
+        league_id,
+    )
+    .fetch_optional(connection)
+    .await
+}
+
+pub async fn advance_day(
+    connection: &mut PgConnection,
+    season_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE seasons SET days_played = days_played + 1 WHERE id = $1",
+        season_id,
+    )
+    .execute(connection)
+    .await
+    .map(|_| ())
+}
+
+pub async fn season_clubs(
+    executor: impl PgExecutor<'_>,
+    season_id: Uuid,
+) -> Result<Vec<SeasonClubRow>, sqlx::Error> {
+    sqlx::query_as!(
+        SeasonClubRow,
+        r#"
+        SELECT sc.club_id, c.name, sc.division, sc.draw_rank, sc.cup_seed
+        FROM season_clubs sc
+        JOIN clubs c ON c.id = sc.club_id
+        WHERE sc.season_id = $1
+        ORDER BY sc.division, sc.draw_rank
+        "#,
+        season_id,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+pub async fn day_matches(
+    connection: &mut PgConnection,
+    season_id: Uuid,
+    kickoff_at: DateTime<Utc>,
+) -> Result<Vec<DayMatch>, sqlx::Error> {
+    sqlx::query_as!(
+        DayMatch,
+        r#"
+        SELECT id, competition, home_club_id AS "home_club_id!", away_club_id AS "away_club_id!"
+        FROM matches
+        WHERE season_id = $1 AND kickoff_at = $2 AND played_at IS NULL AND home_club_id IS NOT NULL
+        ORDER BY division, competition DESC, round, slot
+        "#,
+        season_id,
+        kickoff_at,
+    )
+    .fetch_all(connection)
+    .await
+}
+
+pub async fn record_results(
+    connection: &mut PgConnection,
+    played_at: DateTime<Utc>,
+    results: &[MatchResult],
+) -> Result<u64, sqlx::Error> {
+    let ids: Vec<Uuid> = results.iter().map(|result| result.id).collect();
+    let home_goals: Vec<i16> = results.iter().map(|result| result.home_goals).collect();
+    let away_goals: Vec<i16> = results.iter().map(|result| result.away_goals).collect();
+    let home_penalties: Vec<Option<i16>> =
+        results.iter().map(|result| result.home_penalties).collect();
+    let away_penalties: Vec<Option<i16>> =
+        results.iter().map(|result| result.away_penalties).collect();
+    let result = sqlx::query!(
+        r#"
+        UPDATE matches m
+        SET home_goals = r.home_goals, away_goals = r.away_goals,
+            home_penalties = r.home_penalties, away_penalties = r.away_penalties, played_at = $1
+        FROM UNNEST($2::uuid[], $3::int2[], $4::int2[], $5::int2[], $6::int2[])
+            AS r (id, home_goals, away_goals, home_penalties, away_penalties)
+        WHERE m.id = r.id AND m.played_at IS NULL
+        "#,
+        played_at,
+        &ids,
+        &home_goals,
+        &away_goals,
+        &home_penalties as &[Option<i16>],
+        &away_penalties as &[Option<i16>],
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn league_results(
+    executor: impl PgExecutor<'_>,
+    season_id: Uuid,
+    last_round: i16,
+) -> Result<Vec<LeagueResult>, sqlx::Error> {
+    sqlx::query_as!(
+        LeagueResult,
+        r#"
+        SELECT
+            division, home_club_id AS "home_club_id!", away_club_id AS "away_club_id!",
+            home_goals AS "home_goals!", away_goals AS "away_goals!"
+        FROM matches
+        WHERE season_id = $1 AND competition = 'league' AND round <= $2 AND played_at IS NOT NULL
+        ORDER BY division, round, slot
+        "#,
+        season_id,
+        last_round,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+pub async fn cup_matches(
+    connection: &mut PgConnection,
+    season_id: Uuid,
+) -> Result<Vec<CupMatch>, sqlx::Error> {
+    sqlx::query_as!(
+        CupMatch,
+        r#"
+        SELECT
+            id, round, home_club_id, away_club_id,
+            home_goals, away_goals, home_penalties, away_penalties
+        FROM matches
+        WHERE season_id = $1 AND competition = 'cup'
+        ORDER BY round, slot
+        "#,
+        season_id,
+    )
+    .fetch_all(connection)
+    .await
+}
+
+pub async fn set_cup_seeds(
+    connection: &mut PgConnection,
+    season_id: Uuid,
+    seeds: &[(Uuid, i16)],
+) -> Result<u64, sqlx::Error> {
+    let clubs: Vec<Uuid> = seeds.iter().map(|(club, _)| *club).collect();
+    let numbers: Vec<i16> = seeds.iter().map(|(_, seed)| *seed).collect();
+    let result = sqlx::query!(
+        r#"
+        UPDATE season_clubs sc SET cup_seed = s.seed
+        FROM UNNEST($2::uuid[], $3::int2[]) AS s (club_id, seed)
+        WHERE sc.season_id = $1 AND sc.club_id = s.club_id
+        "#,
+        season_id,
+        &clubs,
+        &numbers,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn fill_cup_ties(
+    connection: &mut PgConnection,
+    ties: &[(Uuid, Uuid, Uuid)],
+) -> Result<u64, sqlx::Error> {
+    let ids: Vec<Uuid> = ties.iter().map(|(id, _, _)| *id).collect();
+    let homes: Vec<Uuid> = ties.iter().map(|(_, home, _)| *home).collect();
+    let aways: Vec<Uuid> = ties.iter().map(|(_, _, away)| *away).collect();
+    let result = sqlx::query!(
+        r#"
+        UPDATE matches m SET home_club_id = t.home, away_club_id = t.away
+        FROM UNNEST($1::uuid[], $2::uuid[], $3::uuid[]) AS t (id, home, away)
+        WHERE m.id = t.id AND m.home_club_id IS NULL
+        "#,
+        &ids,
+        &homes,
+        &aways,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
 }

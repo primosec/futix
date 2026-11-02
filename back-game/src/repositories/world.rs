@@ -467,3 +467,58 @@ pub async fn has_source(
     .fetch_one(connection)
     .await
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerUpdate {
+    pub id: Uuid,
+    pub ratings: Ratings,
+    pub condition: i16,
+    pub injured_for: i16,
+    pub xp: i32,
+    pub idle_matches: i16,
+    pub academy_seasons: i16,
+}
+
+pub async fn update_players(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    players: &[PlayerUpdate],
+) -> Result<u64, sqlx::Error> {
+    let column = |pick: fn(&PlayerUpdate) -> i16| players.iter().map(pick).collect::<Vec<i16>>();
+    let ids: Vec<Uuid> = players.iter().map(|player| player.id).collect();
+    let xp: Vec<i32> = players.iter().map(|player| player.xp).collect();
+    let result = sqlx::query!(
+        r#"
+        UPDATE players p
+        SET velocidade = u.velocidade, finalizacao = u.finalizacao, passe = u.passe,
+            drible = u.drible, defesa = u.defesa, fisico = u.fisico, goleiro = u.goleiro,
+            condition = u.condition, injured_for = u.injured_for, xp = u.xp,
+            idle_matches = u.idle_matches, academy_seasons = u.academy_seasons, updated_at = now()
+        FROM UNNEST(
+            $2::uuid[], $3::int2[], $4::int2[], $5::int2[], $6::int2[], $7::int2[], $8::int2[],
+            $9::int2[], $10::int2[], $11::int2[], $12::int4[], $13::int2[], $14::int2[]
+        ) AS u (
+            id, velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
+            condition, injured_for, xp, idle_matches, academy_seasons
+        )
+        WHERE p.league_id = $1 AND p.id = u.id
+        "#,
+        league_id,
+        &ids,
+        &column(|player| player.ratings.velocidade),
+        &column(|player| player.ratings.finalizacao),
+        &column(|player| player.ratings.passe),
+        &column(|player| player.ratings.drible),
+        &column(|player| player.ratings.defesa),
+        &column(|player| player.ratings.fisico),
+        &column(|player| player.ratings.goleiro),
+        &column(|player| player.condition),
+        &column(|player| player.injured_for),
+        &xp,
+        &column(|player| player.idle_matches),
+        &column(|player| player.academy_seasons),
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}

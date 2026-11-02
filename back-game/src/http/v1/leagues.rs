@@ -35,16 +35,11 @@ pub(super) struct CreateLeagueRequest {
     source_league: String,
 }
 
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct StartPreparationRequest {
-    #[schema(value_type = Option<NaiveDate>, example = "2026-11-16")]
-    season_starts_on: Option<String>,
-}
-
 #[derive(Serialize, ToSchema)]
-pub(super) struct PreparationOptionsResponse {
-    season_start_options: Vec<NaiveDate>,
+pub(super) struct PreparationPreviewResponse {
+    season_starts_on: NaiveDate,
+    #[schema(minimum = 1, maximum = 7)]
+    preparation_days: i64,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -172,25 +167,26 @@ pub(super) async fn show(
 #[utoipa::path(
     get,
     path = "/leagues/{id}/preparation",
-    operation_id = "preparation_options",
+    operation_id = "preparation_preview",
     tag = "leagues",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "League id")),
     responses(
-        (status = OK, description = "The Mondays the season may start on, earliest first", body = PreparationOptionsResponse),
+        (status = OK, description = "When the season would start if the preparation started now: the next Monday, at most 7 days away", body = PreparationPreviewResponse),
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
         (status = CONFLICT, description = "league_not_in_setup", body = Problem, content_type = "application/problem+json"),
     )
 )]
-pub(super) async fn preparation_options(
+pub(super) async fn preparation_preview(
     State(state): State<AppState>,
     Authenticated(user): Authenticated,
     Path(id): Path<String>,
-) -> Result<Json<PreparationOptionsResponse>, AppError> {
-    let options = preparation::options(&state.db, &user, path_id(&id)?, Utc::now()).await?;
-    Ok(Json(PreparationOptionsResponse {
-        season_start_options: options,
+) -> Result<Json<PreparationPreviewResponse>, AppError> {
+    let preview = preparation::preview(&state.db, &user, path_id(&id)?, state.clock.now()).await?;
+    Ok(Json(PreparationPreviewResponse {
+        season_starts_on: preview.season_starts_on,
+        preparation_days: preview.preparation_days,
     }))
 }
 
@@ -201,31 +197,20 @@ pub(super) async fn preparation_options(
     tag = "leagues",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "League id")),
-    request_body = StartPreparationRequest,
     responses(
-        (status = OK, description = "The preparation week started: clubs without a coach keep their 26 best, and the season fixtures are drawn and scheduled from the chosen Monday (the earliest option when omitted)", body = LeagueResponse),
+        (status = OK, description = "The preparation week started: clubs without a coach keep their 26 best, and the season fixtures are drawn and scheduled from the next Monday", body = LeagueResponse),
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = FORBIDDEN, description = "forbidden: only the league owner starts the preparation", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
         (status = CONFLICT, description = "league_not_in_setup, divisions_incomplete", body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "invalid_season_start, invalid_request", body = Problem, content_type = "application/problem+json"),
     )
 )]
 pub(super) async fn start_preparation(
     State(state): State<AppState>,
     Authenticated(user): Authenticated,
     Path(id): Path<String>,
-    JsonBody(body): JsonBody<StartPreparationRequest>,
 ) -> Result<Json<LeagueResponse>, AppError> {
-    let chosen = body
-        .season_starts_on
-        .as_deref()
-        .map(|raw| {
-            NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-                .map_err(|_| AppError::Unprocessable("invalid_season_start"))
-        })
-        .transpose()?;
-    let league = preparation::start(&state.db, &user, path_id(&id)?, Utc::now(), chosen).await?;
+    let league = preparation::start(&state.db, &user, path_id(&id)?, state.clock.now()).await?;
     Ok(Json(league.into()))
 }
 

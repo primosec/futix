@@ -25,10 +25,11 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(leagues::join))
         .routes(routes!(leagues::show))
         .routes(routes!(
-            leagues::preparation_options,
+            leagues::preparation_preview,
             leagues::start_preparation
         ))
         .routes(routes!(matches::list))
+        .routes(routes!(matches::standings))
         .routes(routes!(clubs::list, clubs::add))
         .routes(routes!(clubs::show, clubs::replace))
         .routes(routes!(clubs::claim))

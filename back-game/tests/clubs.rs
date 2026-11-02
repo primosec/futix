@@ -333,7 +333,7 @@ async fn clubs_cannot_change_once_the_setup_is_over() {
         Method::POST,
         &format!("/v1/leagues/{}/preparation", league.id),
         Some(&owner),
-        Some(json!({})),
+        None,
     )
     .await;
     assert_eq!(started.status, StatusCode::OK, "{}", started.body);

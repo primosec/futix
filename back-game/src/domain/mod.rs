@@ -12,6 +12,7 @@ pub mod formation;
 pub mod injury;
 pub mod league;
 pub mod market;
+pub mod matchday;
 pub mod player;
 pub mod position;
 pub mod progression;

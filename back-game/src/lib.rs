@@ -1,3 +1,4 @@
+pub mod clock;
 pub mod config;
 pub mod db;
 pub mod domain;
@@ -5,6 +6,7 @@ pub mod error;
 pub mod http;
 pub mod import;
 pub mod repositories;
+pub mod scheduler;
 pub mod security;
 pub mod services;
 pub mod state;

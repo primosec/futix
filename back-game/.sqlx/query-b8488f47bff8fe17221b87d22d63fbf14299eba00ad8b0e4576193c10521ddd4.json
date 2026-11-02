@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT sc.club_id, c.name, sc.division, sc.draw_rank, sc.cup_seed\n        FROM season_clubs sc\n        JOIN clubs c ON c.id = sc.club_id\n        WHERE sc.season_id = $1\n        ORDER BY sc.division, sc.draw_rank\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "division",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "division"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "draw_rank",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "draw_rank"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "cup_seed",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "season_clubs",
+            "name": "cup_seed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b8488f47bff8fe17221b87d22d63fbf14299eba00ad8b0e4576193c10521ddd4"
+}

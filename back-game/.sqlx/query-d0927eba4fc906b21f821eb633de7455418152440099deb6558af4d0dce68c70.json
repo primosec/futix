@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE matches m SET home_club_id = t.home, away_club_id = t.away\n        FROM UNNEST($1::uuid[], $2::uuid[], $3::uuid[]) AS t (id, home, away)\n        WHERE m.id = t.id AND m.home_club_id IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0927eba4fc906b21f821eb633de7455418152440099deb6558af4d0dce68c70"
+}

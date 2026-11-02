@@ -262,6 +262,21 @@ impl Roster {
         development
     }
 
+    #[must_use]
+    pub fn without_injuries(&self) -> Self {
+        Self {
+            players: self
+                .players
+                .iter()
+                .cloned()
+                .map(|mut player| {
+                    player.injured_for = 0;
+                    player
+                })
+                .collect(),
+        }
+    }
+
     pub fn rest_day(&mut self) {
         for player in &mut self.players {
             player.squad.condition = player.squad.condition.after_rest();

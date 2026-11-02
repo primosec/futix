@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE matches m\n        SET home_goals = r.home_goals, away_goals = r.away_goals,\n            home_penalties = r.home_penalties, away_penalties = r.away_penalties, played_at = $1\n        FROM UNNEST($2::uuid[], $3::int2[], $4::int2[], $5::int2[], $6::int2[])\n            AS r (id, home_goals, away_goals, home_penalties, away_penalties)\n        WHERE m.id = r.id AND m.played_at IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "UuidArray",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12e8deca332db3771d8fc016743580841c6852548af75691577fd82ef888316c"
+}

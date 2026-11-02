@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            m.id, m.competition, m.division, m.round, m.slot, m.kickoff_at,\n            m.home_club_id, h.name AS \"home_name?\", m.away_club_id, a.name AS \"away_name?\"\n        FROM matches m\n        LEFT JOIN clubs h ON h.id = m.home_club_id\n        LEFT JOIN clubs a ON a.id = m.away_club_id\n        WHERE m.league_id = $1\n          AND m.season_id = $2\n          AND ($3::int2 IS NULL OR m.division = $3)\n          AND ($4::uuid IS NULL OR m.home_club_id = $4 OR m.away_club_id = $4)\n        ORDER BY m.kickoff_at, m.division, m.round, m.slot\n        ",
+  "query": "\n        SELECT\n            m.id, m.competition, m.division, m.round, m.slot, m.kickoff_at,\n            m.home_club_id, h.name AS \"home_name?\", m.away_club_id, a.name AS \"away_name?\",\n            m.home_goals, m.away_goals, m.home_penalties, m.away_penalties, m.played_at\n        FROM matches m\n        LEFT JOIN clubs h ON h.id = m.home_club_id\n        LEFT JOIN clubs a ON a.id = m.away_club_id\n        WHERE m.league_id = $1\n          AND m.season_id = $2\n          AND ($3::int2 IS NULL OR m.division = $3)\n          AND ($4::uuid IS NULL OR m.home_club_id = $4 OR m.away_club_id = $4)\n        ORDER BY m.kickoff_at, m.division, m.round, m.slot\n        ",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,61 @@
             "name": "name"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "home_goals",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_goals"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "away_goals",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_goals"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "home_penalties",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_penalties"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "away_penalties",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_penalties"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "played_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "played_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -132,8 +187,13 @@
       true,
       false,
       true,
-      false
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "5e02e3fef011bc96010e6edcec63d200da5d316025728dc7e7e13f16d05dae6e"
+  "hash": "5cc521fa4f2ba06ba2f04ab9eb01447c14171f7d664ce04181fbba3f4dd42b17"
 }

@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, round, home_club_id, away_club_id,\n            home_goals, away_goals, home_penalties, away_penalties\n        FROM matches\n        WHERE season_id = $1 AND competition = 'cup'\n        ORDER BY round, slot\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "round",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "round"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "home_club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "away_club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "home_goals",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_goals"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "away_goals",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_goals"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "home_penalties",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_penalties"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "away_penalties",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_penalties"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "aece20e27c6d767d28f0b678a58d77ecada08c69ac5c67cc73f697d6317f2c94"
+}

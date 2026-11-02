@@ -1262,7 +1262,7 @@
         "tags": [
           "leagues"
         ],
-        "operationId": "preparation_options",
+        "operationId": "preparation_preview",
         "parameters": [
           {
             "name": "id",
@@ -1277,11 +1277,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The Mondays the season may start on, earliest first",
+            "description": "When the season would start if the preparation started now: the next Monday, at most 7 days away",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PreparationOptionsResponse"
+                  "$ref": "#/components/schemas/PreparationPreviewResponse"
                 }
               }
             }
@@ -1340,19 +1340,9 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartPreparationRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
-            "description": "The preparation week started: clubs without a coach keep their 26 best, and the season fixtures are drawn and scheduled from the chosen Monday (the earliest option when omitted)",
+            "description": "The preparation week started: clubs without a coach keep their 26 best, and the season fixtures are drawn and scheduled from the next Monday",
             "content": {
               "application/json": {
                 "schema": {
@@ -1400,9 +1390,56 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/leagues/{id}/standings": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "operationId": "list_standings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "League tables of both divisions, ranked by points, wins, goal difference, goals scored, head to head between two clubs and the draw made when the season was scheduled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandingsResponse"
+                }
+              }
+            }
           },
-          "422": {
-            "description": "invalid_season_start, invalid_request",
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1583,6 +1620,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "DivisionStandingsResponse": {
+        "type": "object",
+        "required": [
+          "division",
+          "rows"
+        ],
+        "properties": {
+          "division": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2,
+            "minimum": 1
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandingResponse"
+            }
+          }
+        }
       },
       "HealthResponse": {
         "type": "object",
@@ -1820,6 +1878,16 @@
                 "type": "null"
               }
             ]
+          },
+          "score": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScoreResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -1914,18 +1982,22 @@
           "ATA"
         ]
       },
-      "PreparationOptionsResponse": {
+      "PreparationPreviewResponse": {
         "type": "object",
         "required": [
-          "season_start_options"
+          "season_starts_on",
+          "preparation_days"
         ],
         "properties": {
-          "season_start_options": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "date"
-            }
+          "season_starts_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "preparation_days": {
+            "type": "integer",
+            "format": "int64",
+            "maximum": 7,
+            "minimum": 1
           }
         }
       },
@@ -2110,6 +2182,42 @@
           }
         }
       },
+      "ScoreResponse": {
+        "type": "object",
+        "required": [
+          "home_goals",
+          "away_goals",
+          "played_at"
+        ],
+        "properties": {
+          "home_goals": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "away_goals": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "home_penalties": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "away_penalties": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "played_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "SeasonResponse": {
         "type": "object",
         "required": [
@@ -2179,19 +2287,92 @@
           }
         }
       },
-      "StartPreparationRequest": {
+      "StandingResponse": {
         "type": "object",
+        "required": [
+          "position",
+          "club",
+          "played",
+          "won",
+          "drawn",
+          "lost",
+          "goals_for",
+          "goals_against",
+          "goal_difference",
+          "points"
+        ],
         "properties": {
-          "season_starts_on": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "example": "2026-11-16"
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "club": {
+            "$ref": "#/components/schemas/MatchClubResponse"
+          },
+          "played": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "won": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "drawn": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "lost": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "goals_for": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "goals_against": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "goal_difference": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
-        },
-        "additionalProperties": false
+        }
+      },
+      "StandingsResponse": {
+        "type": "object",
+        "required": [
+          "divisions"
+        ],
+        "properties": {
+          "season": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeasonResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "divisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DivisionStandingsResponse"
+            }
+          }
+        }
       },
       "TeamListResponse": {
         "type": "object",
@@ -2284,7 +2465,7 @@
     },
     {
       "name": "matches",
-      "description": "Season fixtures, drawn when the preparation starts"
+      "description": "Season fixtures, drawn when the preparation starts, results and standings"
     },
     {
       "name": "clubs",

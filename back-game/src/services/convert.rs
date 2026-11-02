@@ -9,7 +9,10 @@ use crate::{
         roster::RosterPlayer,
         team::SquadPlayer,
     },
-    repositories::{Ratings, world::PlayerRow},
+    repositories::{
+        Ratings,
+        world::{PlayerRow, PlayerUpdate},
+    },
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -79,6 +82,19 @@ pub fn roster_player(row: &PlayerRow) -> Result<RosterPlayer, DataError> {
         progress,
         injured_for: small(row.injured_for)?,
     })
+}
+
+#[must_use]
+pub fn player_update(player: &RosterPlayer) -> PlayerUpdate {
+    PlayerUpdate {
+        id: player.squad.id.as_uuid(),
+        ratings: ratings(player.squad.player.attributes()),
+        condition: i16::from(player.squad.condition.value()),
+        injured_for: i16::from(player.injured_for),
+        xp: i32::from(player.progress.xp()),
+        idle_matches: i16::from(player.progress.idle_matches()),
+        academy_seasons: i16::from(player.progress.academy_seasons()),
+    }
 }
 
 #[must_use]

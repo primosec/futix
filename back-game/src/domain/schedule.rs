@@ -1,26 +1,13 @@
-use chrono::{DateTime, Datelike, Days, NaiveDate, TimeZone, Utc, Weekday};
+use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveTime, TimeZone, Utc};
 use rand::{Rng, seq::SliceRandom};
 
 use super::{
-    calendar::{self, Day, GAME_TIME_ZONE, MATCH_HOUR, Matchday, PREPARATION_DAYS},
+    calendar::{self, Day, GAME_TIME_ZONE, MATCH_HOUR, Matchday},
     cup::{CUP_CLUBS, CUP_STAGES},
     fixtures::double_round_robin,
 };
 
-pub const START_CHOICES: u64 = 4;
 const DAYS_PER_WEEK: u64 = 7;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum StartError {
-    #[error("the season starts on a Monday")]
-    NotMonday,
-    #[error(
-        "the season starts on one of the first {START_CHOICES} Mondays after a full preparation week"
-    )]
-    OutOfWindow,
-    #[error("the date cannot be scheduled")]
-    OutOfRange,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fixture {
@@ -39,39 +26,30 @@ pub struct CupSlot {
 }
 
 #[must_use]
-pub fn start_options(now: DateTime<Utc>) -> Vec<NaiveDate> {
-    let today = now.with_timezone(&GAME_TIME_ZONE).date_naive();
-    let first = u64::try_from(PREPARATION_DAYS)
-        .ok()
-        .and_then(|days| today.checked_add_days(Days::new(days)))
-        .and_then(|earliest| {
-            let wait = (7 - earliest.weekday().num_days_from_monday()) % 7;
-            earliest.checked_add_days(Days::new(u64::from(wait)))
-        });
-    first.map_or_else(Vec::new, |first| {
-        (0..START_CHOICES)
-            .map_while(|week| first.checked_add_days(Days::new(week * DAYS_PER_WEEK)))
-            .collect()
-    })
+pub fn local_date(now: DateTime<Utc>) -> NaiveDate {
+    now.with_timezone(&GAME_TIME_ZONE).date_naive()
 }
 
-pub fn season_start(
-    now: DateTime<Utc>,
-    chosen: Option<NaiveDate>,
-) -> Result<NaiveDate, StartError> {
-    let options = start_options(now);
-    match chosen {
-        None => options.first().copied().ok_or(StartError::OutOfRange),
-        Some(date) if date.weekday() != Weekday::Mon => Err(StartError::NotMonday),
-        Some(date) if options.contains(&date) => Ok(date),
-        Some(_) => Err(StartError::OutOfWindow),
-    }
+#[must_use]
+pub fn season_start(now: DateTime<Utc>) -> Option<NaiveDate> {
+    let today = local_date(now);
+    let wait = DAYS_PER_WEEK - u64::from(today.weekday().num_days_from_monday());
+    today.checked_add_days(Days::new(wait))
 }
 
 #[must_use]
 pub fn kickoff(date: NaiveDate) -> Option<DateTime<Utc>> {
+    local_instant(date, NaiveTime::from_hms_opt(MATCH_HOUR, 0, 0)?)
+}
+
+#[must_use]
+pub fn day_start(date: NaiveDate) -> Option<DateTime<Utc>> {
+    local_instant(date, NaiveTime::MIN)
+}
+
+fn local_instant(date: NaiveDate, time: NaiveTime) -> Option<DateTime<Utc>> {
     GAME_TIME_ZONE
-        .from_local_datetime(&date.and_hms_opt(MATCH_HOUR, 0, 0)?)
+        .from_local_datetime(&date.and_time(time))
         .earliest()
         .map(|local| local.with_timezone(&Utc))
 }
@@ -141,9 +119,7 @@ mod tests {
     use chrono::{DateTime, NaiveDate, Utc};
     use rand::{SeedableRng, rngs::ChaCha8Rng};
 
-    use super::{
-        StartError, cup_slots, draw_places, kickoff, league_fixtures, season_start, start_options,
-    };
+    use super::{cup_slots, day_start, draw_places, kickoff, league_fixtures, season_start};
 
     fn utc(raw: &str) -> DateTime<Utc> {
         raw.parse().expect("valid timestamp")
@@ -153,58 +129,41 @@ mod tests {
         raw.parse().expect("valid date")
     }
 
-    fn days(raw: &[&str]) -> Vec<NaiveDate> {
-        raw.iter().map(|value| day(value)).collect()
-    }
-
     #[test]
-    fn the_options_are_the_first_four_mondays_after_a_full_week() {
-        assert_eq!(
-            start_options(utc("2026-11-02T13:00:00Z")),
-            days(&["2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"])
-        );
-        assert_eq!(
-            start_options(utc("2026-11-03T13:00:00Z")),
-            days(&["2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"])
-        );
+    fn the_season_starts_on_the_next_monday_within_a_week() {
+        for (now, monday) in [
+            ("2026-11-02T13:00:00Z", "2026-11-09"),
+            ("2026-11-03T13:00:00Z", "2026-11-09"),
+            ("2026-11-07T13:00:00Z", "2026-11-09"),
+            ("2026-11-08T13:00:00Z", "2026-11-09"),
+        ] {
+            assert_eq!(season_start(utc(now)), Some(day(monday)), "{now}");
+        }
     }
 
     #[test]
     fn the_days_are_counted_in_brasilia_time() {
-        let monday_night_in_brasilia = utc("2026-11-03T02:00:00Z");
+        let sunday_night_in_brasilia = utc("2026-11-09T02:00:00Z");
         assert_eq!(
-            start_options(monday_night_in_brasilia).first(),
-            Some(&day("2026-11-09"))
+            season_start(sunday_night_in_brasilia),
+            Some(day("2026-11-09"))
+        );
+        let monday_night_in_brasilia = utc("2026-11-10T02:00:00Z");
+        assert_eq!(
+            season_start(monday_night_in_brasilia),
+            Some(day("2026-11-16"))
         );
     }
 
     #[test]
-    fn the_owner_picks_one_of_the_options_or_gets_the_first() {
-        let now = utc("2026-11-02T13:00:00Z");
-        assert_eq!(season_start(now, None), Ok(day("2026-11-09")));
-        assert_eq!(
-            season_start(now, Some(day("2026-11-23"))),
-            Ok(day("2026-11-23"))
-        );
-        assert_eq!(
-            season_start(now, Some(day("2026-11-10"))),
-            Err(StartError::NotMonday)
-        );
-        assert_eq!(
-            season_start(now, Some(day("2026-11-02"))),
-            Err(StartError::OutOfWindow)
-        );
-        assert_eq!(
-            season_start(now, Some(day("2026-12-07"))),
-            Err(StartError::OutOfWindow)
-        );
-    }
-
-    #[test]
-    fn matches_kick_off_at_eight_pm_in_brasilia() {
+    fn matches_kick_off_at_eight_pm_and_days_begin_at_midnight_in_brasilia() {
         assert_eq!(
             kickoff(day("2026-11-09")),
             Some(utc("2026-11-09T23:00:00Z"))
+        );
+        assert_eq!(
+            day_start(day("2026-11-09")),
+            Some(utc("2026-11-09T03:00:00Z"))
         );
     }
 

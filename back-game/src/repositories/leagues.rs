@@ -198,3 +198,16 @@ pub async fn start_preparation(
     .await?;
     Ok(result.rows_affected() == 1)
 }
+
+pub async fn start_season(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query!(
+        "UPDATE leagues SET status = 'season' WHERE id = $1 AND status = 'preparation'",
+        league_id,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}

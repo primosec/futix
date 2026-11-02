@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            division, home_club_id AS \"home_club_id!\", away_club_id AS \"away_club_id!\",\n            home_goals AS \"home_goals!\", away_goals AS \"away_goals!\"\n        FROM matches\n        WHERE season_id = $1 AND competition = 'league' AND round <= $2 AND played_at IS NOT NULL\n        ORDER BY division, round, slot\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "division",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "division"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "home_club_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "away_club_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "home_goals!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_goals"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "away_goals!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_goals"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "568f0cec807e7b95a2108a0d10af82ce06896670c5b4768b11cbe1a23838a508"
+}

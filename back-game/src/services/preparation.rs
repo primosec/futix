@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     accounts::CurrentUser,
-    convert,
+    convert::{self, DataError},
     leagues::{self, League, LeaguesError, lock_setup},
     squads,
 };
@@ -36,17 +36,27 @@ struct SeasonPlan {
     cup: Vec<NewCupSlot>,
 }
 
-pub async fn options(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Preview {
+    pub season_starts_on: NaiveDate,
+    pub preparation_days: i64,
+}
+
+pub async fn preview(
     pool: &PgPool,
     user: &CurrentUser,
     league_id: Uuid,
     now: DateTime<Utc>,
-) -> Result<Vec<NaiveDate>, LeaguesError> {
+) -> Result<Preview, LeaguesError> {
     let league = leagues::find(pool, user, league_id).await?;
     if league.status != LeagueStatus::Setup {
         return Err(LeaguesError::NotInSetup);
     }
-    Ok(schedule::start_options(now))
+    let season_starts_on = schedule::season_start(now).ok_or(LeaguesError::Schedule)?;
+    Ok(Preview {
+        season_starts_on,
+        preparation_days: (season_starts_on - schedule::local_date(now)).num_days(),
+    })
 }
 
 #[tracing::instrument(skip(pool, owner, now), fields(owner_id = %owner.id))]
@@ -55,10 +65,9 @@ pub async fn start(
     owner: &CurrentUser,
     league_id: Uuid,
     now: DateTime<Utc>,
-    chosen: Option<NaiveDate>,
 ) -> Result<League, LeaguesError> {
     leagues::find(pool, owner, league_id).await?;
-    let starts_on = schedule::season_start(now, chosen)?;
+    let starts_on = schedule::season_start(now).ok_or(LeaguesError::Schedule)?;
     let mut rng = squads::rng()?;
 
     let mut transaction = pool.begin().await?;
@@ -103,7 +112,7 @@ pub async fn start(
     leagues::find(pool, owner, league_id).await
 }
 
-fn cut_to_squad_limit(rows: &[PlayerRow]) -> Result<Vec<Uuid>, LeaguesError> {
+pub(super) fn cut_to_squad_limit(rows: &[PlayerRow]) -> Result<Vec<Uuid>, DataError> {
     let mut squads: BTreeMap<Uuid, Vec<RosterPlayer>> = BTreeMap::new();
     for row in rows {
         squads

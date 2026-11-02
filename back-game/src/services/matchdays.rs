@@ -1,0 +1,303 @@
+use std::{cmp::Ordering, collections::BTreeMap};
+
+use chrono::{DateTime, Days, Utc};
+use rand::{SeedableRng, rngs::ChaCha8Rng};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::{
+    convert::{self, DataError},
+    preparation::cut_to_squad_limit,
+    seasons::rank,
+};
+use crate::{
+    domain::{
+        calendar,
+        cup::{CUP_CLUBS, CUP_STAGES, Cup, CupError},
+        engine::{MatchReport, Side},
+        league::{LeagueError, LeagueStatus},
+        matchday::{self, MatchdayError, Pairing},
+        roster::{Roster, RosterPlayer},
+        schedule,
+        setup::LEAGUE_ROUNDS,
+    },
+    repositories::{
+        leagues,
+        seasons::{self, CUP, CupMatch, MatchResult, SeasonClubRow},
+        world::{self, PlayerUpdate},
+    },
+    security::{self, SecurityError},
+};
+
+const FIRST_DIVISION: i16 = 1;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tick {
+    pub seasons_started: usize,
+    pub days_played: usize,
+}
+
+impl Tick {
+    #[must_use]
+    pub const fn is_idle(&self) -> bool {
+        self.seasons_started == 0 && self.days_played == 0
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SchedulerError {
+    #[error("the season calendar is out of range")]
+    Schedule,
+    #[error(transparent)]
+    League(#[from] LeagueError),
+    #[error(transparent)]
+    Matchday(#[from] MatchdayError),
+    #[error(transparent)]
+    Cup(#[from] CupError),
+    #[error(transparent)]
+    Data(#[from] DataError),
+    #[error(transparent)]
+    Security(#[from] SecurityError),
+    #[error(transparent)]
+    Task(#[from] tokio::task::JoinError),
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+#[must_use]
+pub fn season_days() -> usize {
+    calendar::season(LEAGUE_ROUNDS, CUP_STAGES).len()
+}
+
+pub async fn run_due(pool: &PgPool, now: DateTime<Utc>) -> Result<Tick, SchedulerError> {
+    let mut tick = Tick::default();
+    for league_id in seasons::starting_leagues(pool, schedule::local_date(now)).await? {
+        match start_season(pool, league_id, now).await {
+            Ok(true) => tick.seasons_started += 1,
+            Ok(false) => {}
+            Err(error) => tracing::error!(%league_id, error = ?error, "season start failed"),
+        }
+    }
+    let days = i16::try_from(season_days()).map_err(|_| SchedulerError::Schedule)?;
+    for league_id in seasons::playing_leagues(pool, days).await? {
+        loop {
+            match play_next_day(pool, league_id, now).await {
+                Ok(true) => tick.days_played += 1,
+                Ok(false) => break,
+                Err(error) => {
+                    tracing::error!(%league_id, error = ?error, "matchday failed");
+                    break;
+                }
+            }
+        }
+    }
+    Ok(tick)
+}
+
+async fn start_season(
+    pool: &PgPool,
+    league_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<bool, SchedulerError> {
+    let mut transaction = pool.begin().await?;
+    let Some(league) = leagues::lock(&mut transaction, league_id).await? else {
+        return Ok(false);
+    };
+    if LeagueStatus::parse(&league.status)? != LeagueStatus::Preparation {
+        return Ok(false);
+    }
+    let Some(season) = seasons::lock_current(&mut transaction, league_id).await? else {
+        return Ok(false);
+    };
+    if schedule::local_date(now) < season.starts_on {
+        return Ok(false);
+    }
+
+    let coached: Vec<Uuid> = world::lock_clubs(&mut transaction, league_id)
+        .await?
+        .into_iter()
+        .filter(|club| club.coach_id.is_some())
+        .map(|club| club.id)
+        .collect();
+    let rows = world::club_players(&mut *transaction, league_id, &coached).await?;
+    let released = cut_to_squad_limit(&rows)?;
+    world::release_players(&mut transaction, league_id, &released).await?;
+    leagues::start_season(&mut transaction, league_id).await?;
+    transaction.commit().await?;
+    tracing::info!(%league_id, released = released.len(), "season started");
+    Ok(true)
+}
+
+async fn play_next_day(
+    pool: &PgPool,
+    league_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<bool, SchedulerError> {
+    let mut transaction = pool.begin().await?;
+    let Some(season) = seasons::lock_current(&mut transaction, league_id).await? else {
+        return Ok(false);
+    };
+    let day = u64::try_from(season.days_played).map_err(|_| SchedulerError::Schedule)?;
+    if usize::try_from(day).map_err(|_| SchedulerError::Schedule)? >= season_days() {
+        return Ok(false);
+    }
+    let date = season
+        .starts_on
+        .checked_add_days(Days::new(day))
+        .ok_or(SchedulerError::Schedule)?;
+    let kickoff = schedule::kickoff(date).ok_or(SchedulerError::Schedule)?;
+    if kickoff > now {
+        return Ok(false);
+    }
+
+    let clubs = seasons::season_clubs(&mut *transaction, season.id).await?;
+    let matches = seasons::day_matches(&mut transaction, season.id, kickoff).await?;
+    let club_ids: Vec<Uuid> = clubs.iter().map(|club| club.club_id).collect();
+    let index: BTreeMap<Uuid, usize> = club_ids
+        .iter()
+        .enumerate()
+        .map(|(position, id)| (*id, position))
+        .collect();
+    let mut squads: Vec<Vec<RosterPlayer>> = vec![Vec::new(); club_ids.len()];
+    for row in world::club_players(&mut *transaction, league_id, &club_ids).await? {
+        if let Some(squad) = index.get(&row.club_id).and_then(|at| squads.get_mut(*at)) {
+            squad.push(convert::roster_player(&row)?);
+        }
+    }
+    let pairings = matches
+        .iter()
+        .map(|game| {
+            let position = |id: &Uuid| index.get(id).copied().ok_or(SchedulerError::Schedule);
+            Ok(Pairing {
+                home: position(&game.home_club_id)?,
+                away: position(&game.away_club_id)?,
+                knockout: game.competition == CUP,
+            })
+        })
+        .collect::<Result<Vec<_>, SchedulerError>>()?;
+
+    let seed = security::random_bytes()?;
+    let rosters: Vec<Roster> = squads.into_iter().map(Roster::new).collect();
+    let (rosters, reports) = tokio::task::spawn_blocking(move || {
+        let mut rosters = rosters;
+        let mut rng = ChaCha8Rng::from_seed(seed);
+        matchday::play_day(&mut rosters, &pairings, &mut rng).map(|reports| (rosters, reports))
+    })
+    .await??;
+
+    let results: Vec<MatchResult> = matches
+        .iter()
+        .zip(&reports)
+        .map(|(game, report)| result(game.id, report))
+        .collect();
+    seasons::record_results(&mut transaction, now, &results).await?;
+    let updates: Vec<PlayerUpdate> = rosters
+        .iter()
+        .flat_map(|roster| roster.players().iter().map(convert::player_update))
+        .collect();
+    world::update_players(&mut transaction, league_id, &updates).await?;
+    refresh_cup(&mut transaction, season.id, &clubs).await?;
+    seasons::advance_day(&mut transaction, season.id).await?;
+    transaction.commit().await?;
+    tracing::info!(%league_id, %date, matches = results.len(), "matchday played");
+    Ok(true)
+}
+
+fn result(id: Uuid, report: &MatchReport) -> MatchResult {
+    MatchResult {
+        id,
+        home_goals: i16::from(report.home.goals),
+        away_goals: i16::from(report.away.goals),
+        home_penalties: report
+            .shootout
+            .as_ref()
+            .map(|shootout| i16::from(shootout.home)),
+        away_penalties: report
+            .shootout
+            .as_ref()
+            .map(|shootout| i16::from(shootout.away)),
+    }
+}
+
+async fn refresh_cup(
+    connection: &mut PgConnection,
+    season_id: Uuid,
+    clubs: &[SeasonClubRow],
+) -> Result<(), SchedulerError> {
+    let cup_matches = seasons::cup_matches(connection, season_id).await?;
+    if cup_matches.is_empty() {
+        return Ok(());
+    }
+    let mut seeds: Vec<(i16, Uuid)> = clubs
+        .iter()
+        .filter_map(|club| club.cup_seed.map(|seed| (seed, club.club_id)))
+        .collect();
+    seeds.sort_unstable();
+    if seeds.is_empty() {
+        let first_half = LEAGUE_ROUNDS / 2;
+        let last_round = i16::try_from(first_half).map_err(|_| SchedulerError::Schedule)?;
+        let results = seasons::league_results(&mut *connection, season_id, last_round).await?;
+        let members = clubs
+            .iter()
+            .filter(|club| club.division == FIRST_DIVISION)
+            .count();
+        let played = results
+            .iter()
+            .filter(|result| result.division == FIRST_DIVISION)
+            .count();
+        if played < members / 2 * first_half {
+            return Ok(());
+        }
+        seeds = rank(clubs, &results, FIRST_DIVISION)?
+            .into_iter()
+            .take(CUP_CLUBS)
+            .zip(1..)
+            .map(|(row, seed)| (seed, row.club_id))
+            .collect();
+        let stored: Vec<(Uuid, i16)> = seeds.iter().map(|(seed, club)| (*club, *seed)).collect();
+        seasons::set_cup_seeds(connection, season_id, &stored).await?;
+    }
+
+    let qualified: [Uuid; CUP_CLUBS] = seeds
+        .iter()
+        .map(|(_, club)| *club)
+        .collect::<Vec<_>>()
+        .try_into()
+        .map_err(|_| SchedulerError::Schedule)?;
+    let mut cup = Cup::new(qualified);
+    for stage in 1..=CUP_STAGES {
+        let round = i16::try_from(stage).map_err(|_| SchedulerError::Schedule)?;
+        let games: Vec<&CupMatch> = cup_matches
+            .iter()
+            .filter(|game| game.round == round)
+            .collect();
+        if games.iter().all(|game| game.home_club_id.is_none()) {
+            let ties: Vec<(Uuid, Uuid, Uuid)> = games
+                .iter()
+                .zip(cup.ties())
+                .map(|(game, tie)| (game.id, tie.home, tie.away))
+                .collect();
+            seasons::fill_cup_ties(connection, &ties).await?;
+            return Ok(());
+        }
+        let Some(winners) = games
+            .iter()
+            .map(|game| winner(game))
+            .collect::<Option<Vec<Side>>>()
+        else {
+            return Ok(());
+        };
+        cup.advance(&winners)?;
+    }
+    Ok(())
+}
+
+fn winner(game: &CupMatch) -> Option<Side> {
+    let side = |home: i16, away: i16| match home.cmp(&away) {
+        Ordering::Greater => Some(Side::Home),
+        Ordering::Less => Some(Side::Away),
+        Ordering::Equal => None,
+    };
+    side(game.home_goals?, game.away_goals?)
+        .or_else(|| side(game.home_penalties?, game.away_penalties?))
+}

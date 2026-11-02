@@ -5,7 +5,10 @@
 
 use std::{
     str::FromStr,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -14,7 +17,10 @@ use axum::{
     body::Body,
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
-use back_game::{domain::account::Role, http::router, services::accounts, state::AppState};
+use back_game::{
+    clock::FixedClock, domain::account::Role, http::router, services::accounts, state::AppState,
+};
+use chrono::{DateTime, Utc};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::{
@@ -124,6 +130,13 @@ async fn drop_database(server: &PgPool, name: &str) {
 impl TestDb {
     pub fn app(&self) -> Router {
         router(AppState::new(self.pool.clone()))
+    }
+
+    pub fn app_at(&self, now: DateTime<Utc>) -> Router {
+        router(AppState::with_clock(
+            self.pool.clone(),
+            Arc::new(FixedClock(now)),
+        ))
     }
 
     pub async fn finish(self) {
@@ -312,4 +325,38 @@ pub async fn seed_catalog(pool: &PgPool) {
     ] {
         seed_league(pool, &fake).await;
     }
+}
+
+pub const EXTRA_POSITIONS: [&str; 14] = [
+    "GOL", "LD", "ZAG", "ZAG", "LE", "VOL", "MC", "MC", "MEI", "PD", "PE", "ATA", "ATA", "GOL",
+];
+
+pub async fn grow_squad(pool: &PgPool, team: &str, first_id: i32) {
+    sqlx::query(
+        r"
+        INSERT INTO catalog_players (
+            ea_id, name, age, primary_position,
+            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
+            overall, ea_overall, nation, league, team
+        )
+        SELECT
+            $2 + s,
+            'Reserva ' || $1 || ' ' || s,
+            22,
+            p.position,
+            r.rating, r.rating, r.rating, r.rating, r.rating, r.rating,
+            CASE WHEN p.position = 'GOL' THEN r.rating ELSE 10 END,
+            r.rating, r.rating, 'Teste', $3, $1
+        FROM generate_series(1, array_length($4::text[], 1)) AS s
+        CROSS JOIN LATERAL (SELECT ($4::text[])[s] AS position) AS p
+        CROSS JOIN LATERAL (SELECT (50 + s)::smallint AS rating) AS r
+        ",
+    )
+    .bind(team)
+    .bind(first_id)
+    .bind(SEEDED_LEAGUE)
+    .bind(EXTRA_POSITIONS.as_slice())
+    .execute(pool)
+    .await
+    .expect("add reserves to a catalog team");
 }
