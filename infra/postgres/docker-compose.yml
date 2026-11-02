@@ -1,0 +1,30 @@
+# Banco do Game-Fut. Roda na máquina da rede que tem Docker.
+# Instruções em infra/postgres/README.md.
+name: gamefut
+
+services:
+  db:
+    image: postgres:18
+    container_name: gamefut-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      GAMEFUT_MIGRATOR_PASSWORD: ${GAMEFUT_MIGRATOR_PASSWORD:?defina GAMEFUT_MIGRATOR_PASSWORD no .env}
+      GAMEFUT_APP_PASSWORD: ${GAMEFUT_APP_PASSWORD:?defina GAMEFUT_APP_PASSWORD no .env}
+      TZ: UTC
+    ports:
+      # Só no IP da máquina na rede local, nunca em todas as interfaces.
+      - "${PG_BIND_IP:?defina PG_BIND_IP no .env}:5432:5432"
+    volumes:
+      # A partir da imagem 18, o volume fica em /var/lib/postgresql (não mais em .../data).
+      - pgdata:/var/lib/postgresql
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    shm_size: 256mb
+
+volumes:
+  pgdata:

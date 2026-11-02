@@ -1,0 +1,15 @@
+# Fim de linha LF no repositório, inclusive no Windows.
+# Scripts .sh com CRLF quebram dentro do container do Postgres.
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.zip binary

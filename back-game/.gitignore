@@ -1,1 +1,2 @@
+# As regras gerais (segredos, logs, editores) ficam no .gitignore da raiz.
 /target

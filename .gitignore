@@ -1,5 +1,55 @@
+# Arquivos locais do projeto (não versionados)
 docs/
+brain/
+players/
 songs.txt
+
+# Ferramentas e editores
 .claude/
 .vscode/
 .idea/
+*.swp
+*~
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+.directory
+
+# Segredos: nunca versionar. Só os .env.example vão para o git.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+infra/postgres/certs/
+
+# Banco: dumps e backups locais
+*.dump
+*.backup
+
+# Rust (o Cargo.lock e a pasta .sqlx/ devem ser versionados)
+target/
+**/*.rs.bk
+*.pdb
+
+# Node / frontend (o pnpm-lock.yaml deve ser versionado)
+node_modules/
+dist/
+dev-dist/
+.vite/
+*.local
+*.tsbuildinfo
+.eslintcache
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Logs
+*.log
+logs/
