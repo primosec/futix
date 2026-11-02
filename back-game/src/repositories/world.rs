@@ -5,7 +5,7 @@ use super::Ratings;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewPlayer {
-    pub club_id: Uuid,
+    pub club_id: Option<Uuid>,
     pub catalog_player_id: Option<Uuid>,
     pub name: String,
     pub age: i16,
@@ -147,7 +147,7 @@ pub async fn insert_players(
             )
             "#,
             league_id,
-            &columns.club_id,
+            &columns.club_id as &[Option<Uuid>],
             catalog.as_deref(),
             &columns.name,
             &columns.age,
@@ -172,7 +172,7 @@ pub async fn insert_players(
 
 #[derive(Debug, Default)]
 struct PlayerColumns {
-    club_id: Vec<Uuid>,
+    club_id: Vec<Option<Uuid>>,
     name: Vec<String>,
     age: Vec<i16>,
     primary_position: Vec<String>,
@@ -521,4 +521,38 @@ pub async fn update_players(
     .execute(connection)
     .await?;
     Ok(result.rows_affected())
+}
+
+pub async fn insert_free_player(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    player: &NewPlayer,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        INSERT INTO players (
+            league_id, club_id, catalog_player_id, name, age, primary_position, alternative_positions,
+            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro, ceiling, academy_seasons
+        )
+        VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        RETURNING id
+        "#,
+        league_id,
+        player.catalog_player_id,
+        player.name,
+        player.age,
+        player.primary_position,
+        &player.alternative_positions,
+        player.ratings.velocidade,
+        player.ratings.finalizacao,
+        player.ratings.passe,
+        player.ratings.drible,
+        player.ratings.defesa,
+        player.ratings.fisico,
+        player.ratings.goleiro,
+        player.ceiling,
+        player.academy_seasons,
+    )
+    .fetch_one(connection)
+    .await
 }

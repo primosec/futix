@@ -1,0 +1,187 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            cp.id, cp.name, cp.age, cp.primary_position, cp.alternative_positions,\n            cp.velocidade, cp.finalizacao, cp.passe, cp.drible, cp.defesa, cp.fisico, cp.goleiro,\n            cp.league, cp.team\n        FROM catalog_players cp\n        WHERE cp.overall BETWEEN $2 AND $3\n          AND NOT EXISTS (\n              SELECT 1 FROM players p WHERE p.league_id = $1 AND p.catalog_player_id = cp.id\n          )\n        ORDER BY cp.id\n        OFFSET $4\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "age",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "age"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "primary_position",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "primary_position"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "alternative_positions",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "alternative_positions"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "velocidade",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "velocidade"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "finalizacao",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "finalizacao"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "passe",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "passe"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "drible",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "drible"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "defesa",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "defesa"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "fisico",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "fisico"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "goleiro",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "goleiro"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "league",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "league"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "team",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "team"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int2",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bc7f212bec7b630dcf0c53a31b776105168c155cce8274b18867935ec56ecfaa"
+}

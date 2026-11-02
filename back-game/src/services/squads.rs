@@ -81,7 +81,7 @@ pub fn new_players(club_id: Uuid, planned: &[PlannedPlayer]) -> Vec<NewPlayer> {
             let player = &planned_player.player;
             let (primary_position, alternative_positions) = convert::position_codes(player);
             NewPlayer {
-                club_id,
+                club_id: Some(club_id),
                 catalog_player_id: planned_player.catalog_id,
                 name: player.name().to_owned(),
                 age: i16::from(player.age()),

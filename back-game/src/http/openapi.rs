@@ -27,6 +27,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "clubs", description = "Clubs of a league: claim, replace and complete divisions"),
         (name = "players", description = "Squads and releases"),
         (name = "finances", description = "Club cofre and ledger"),
+        (name = "auction", description = "Daily auction: lots drawn by band each day, open bids held from the cofre, AI clubs bidding up to their ceiling"),
         (name = "lineups", description = "Lineup and tactic of each club, locked from 19:00 until the match is played"),
     )
 )]

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auction_lots SET leader_club_id = $2, leader_amount = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "102797b887830e8e16d5e8a3ed4d83c9ed8725f1b77efd8806b94e6c525961bf"
+}

@@ -240,7 +240,7 @@ async fn the_coach_cuts_the_squad_during_the_preparation() {
     let four = reserves.get(4..8).expect("four reserves");
     let early = release(&app, &friend, &league, &mine, &as_refs(four)).await;
     assert_eq!(early.status, StatusCode::CONFLICT);
-    assert_eq!(early.body["code"], "league_not_in_preparation");
+    assert_eq!(early.body["code"], "league_in_setup");
 
     assert_eq!(start(&app, &owner, &league).await.status, StatusCode::OK);
     assert_eq!(free_agents(&db.pool).await, Vec::<String>::new());

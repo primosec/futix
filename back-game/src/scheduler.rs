@@ -6,7 +6,10 @@ use tokio::{
     time::{self, MissedTickBehavior},
 };
 
-use crate::{clock::Clock, services::matchdays};
+use crate::{
+    clock::Clock,
+    services::{auction, matchdays},
+};
 
 pub const TICK: Duration = Duration::from_secs(30);
 
@@ -17,6 +20,15 @@ pub async fn run(pool: PgPool, clock: Arc<dyn Clock>, mut shutdown: watch::Recei
     loop {
         tokio::select! {
             _ = interval.tick() => {
+                match auction::run_due(&pool, clock.now()).await {
+                    Ok(tick) if tick.is_idle() => {}
+                    Ok(tick) => tracing::info!(
+                        lots_opened = tick.lots_opened,
+                        lots_closed = tick.lots_closed,
+                        "auction tick"
+                    ),
+                    Err(error) => tracing::error!(error = ?error, "auction tick failed"),
+                }
                 match matchdays::run_due(&pool, clock.now()).await {
                     Ok(tick) if tick.is_idle() => {}
                     Ok(tick) => tracing::info!(

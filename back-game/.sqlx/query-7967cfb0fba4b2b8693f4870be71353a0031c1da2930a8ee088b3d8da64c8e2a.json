@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO auction_bids (lot_id, league_id, club_id, amount, by_ai, placed_at)\n        SELECT $1, $2, club_id, amount, by_ai, clock_timestamp()\n        FROM UNNEST($3::uuid[], $4::int8[], $5::bool[]) WITH ORDINALITY\n            AS bid (club_id, amount, by_ai, position)\n        ORDER BY position\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Int8Array",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7967cfb0fba4b2b8693f4870be71353a0031c1da2930a8ee088b3d8da64c8e2a"
+}

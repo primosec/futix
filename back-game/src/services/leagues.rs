@@ -13,6 +13,7 @@ use super::{
 use crate::{
     domain::{
         league::{ClubMode, LeagueCode, LeagueError, LeagueName, LeagueStatus},
+        market::BidError,
         matchday::PlanError,
         player::{Player, PlayerError},
         roster::ReleaseError,
@@ -66,8 +67,6 @@ pub enum LeaguesError {
     DivisionsIncomplete,
     #[error("only the coach of the club can do this")]
     NotCoach,
-    #[error("the league is not in its preparation week")]
-    NotInPreparation,
     #[error(transparent)]
     Release(#[from] ReleaseError),
     #[error("the lineup cannot change until the match is played")]
@@ -80,6 +79,12 @@ pub enum LeaguesError {
     Plan(#[from] PlanError),
     #[error("the club has no lineup to show")]
     LineupUnavailable,
+    #[error("the auction lot is closed")]
+    LotClosed,
+    #[error("clubs of the second division only sign base players")]
+    BaseOnly,
+    #[error(transparent)]
+    Bid(#[from] BidError),
     #[error("the season could not be scheduled")]
     Schedule,
     #[error("could not find a free league code")]

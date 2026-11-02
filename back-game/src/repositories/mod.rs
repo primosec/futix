@@ -1,3 +1,4 @@
+pub mod auction;
 pub mod catalog;
 pub mod invites;
 pub mod leagues;

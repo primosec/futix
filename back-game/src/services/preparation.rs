@@ -115,6 +115,7 @@ pub async fn start(
             kind: FIXED_BUDGET,
             amount: *amount,
             match_id: None,
+            lot_id: None,
         })
         .collect();
     ledger::post(&mut transaction, league_id, season_id, &entries).await?;

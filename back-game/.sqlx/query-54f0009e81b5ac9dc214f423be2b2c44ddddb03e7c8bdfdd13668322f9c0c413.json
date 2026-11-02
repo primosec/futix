@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT count(*) AS \"count!\"\n        FROM catalog_players cp\n        WHERE cp.overall BETWEEN $2 AND $3\n          AND NOT EXISTS (\n              SELECT 1 FROM players p WHERE p.league_id = $1 AND p.catalog_player_id = cp.id\n          )\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "54f0009e81b5ac9dc214f423be2b2c44ddddb03e7c8bdfdd13668322f9c0c413"
+}

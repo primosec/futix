@@ -587,6 +587,170 @@
         ]
       }
     },
+    "/v1/leagues/{id}/auction": {
+      "get": {
+        "tags": [
+          "auction"
+        ],
+        "operationId": "list_lots",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open lots of the day and lots closed in the last 24 hours, by closing time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/leagues/{id}/auction/lots/{lot_id}/bids": {
+      "post": {
+        "tags": [
+          "auction"
+        ],
+        "operationId": "place_bid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lot_id",
+            "in": "path",
+            "description": "Lot id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BidRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The lot after the bid; clubs run by the AI answer at once up to their ceiling, so the leader may already be someone else",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only coaches bid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "lot_closed, base_players_only, insufficient_funds, already_leading, squad_full",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "bid_too_low, invalid_request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/leagues/{id}/clubs": {
       "get": {
         "tags": [
@@ -1026,7 +1190,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The club cofre: balance in whole reais (it may be negative), totals of the current season by kind and its ledger, newest first",
+            "description": "The club cofre: balance in whole reais (it may be negative), the money held by leading bids and what is available, totals of the current season by kind and its ledger, newest first",
             "content": {
               "application/json": {
                 "schema": {
@@ -1412,7 +1576,7 @@
             }
           },
           "409": {
-            "description": "league_not_in_preparation, squad_too_small, last_at_position",
+            "description": "league_in_setup, squad_too_small, last_at_position",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1790,6 +1954,20 @@
         },
         "additionalProperties": false
       },
+      "BidRequest": {
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "ClubListResponse": {
         "type": "object",
         "required": [
@@ -1943,11 +2121,21 @@
         "type": "object",
         "required": [
           "balance",
+          "locked",
+          "available",
           "season_totals",
           "entries"
         ],
         "properties": {
           "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "locked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "available": {
             "type": "integer",
             "format": "int64"
           },
@@ -2036,6 +2224,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "LeaderResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "LeagueListResponse": {
         "type": "object",
@@ -2130,7 +2334,8 @@
           "fixed_budget",
           "tickets",
           "sponsorship",
-          "expenses"
+          "expenses",
+          "purchase"
         ]
       },
       "LineupRequest": {
@@ -2237,6 +2442,148 @@
           }
         },
         "additionalProperties": false
+      },
+      "LotListResponse": {
+        "type": "object",
+        "required": [
+          "lots"
+        ],
+        "properties": {
+          "lots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LotResponse"
+            }
+          }
+        }
+      },
+      "LotOrigin": {
+        "type": "string",
+        "enum": [
+          "domestic",
+          "foreign"
+        ]
+      },
+      "LotPlayerResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "age",
+          "primary_position",
+          "alternative_positions",
+          "overall",
+          "ratings",
+          "base"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "primary_position": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "alternative_positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            }
+          },
+          "overall": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ratings": {
+            "$ref": "#/components/schemas/RatingsResponse"
+          },
+          "base": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LotResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "player",
+          "origin",
+          "starting_bid",
+          "increment",
+          "minimum_bid",
+          "status",
+          "opens_at",
+          "closes_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "player": {
+            "$ref": "#/components/schemas/LotPlayerResponse"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/LotOrigin"
+          },
+          "starting_bid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "increment": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "minimum_bid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "leader": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LeaderResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leader_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LotStatus"
+          },
+          "opens_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closes_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LotStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "sold",
+          "unsold"
+        ]
       },
       "MatchClubResponse": {
         "type": "object",
@@ -2857,7 +3204,8 @@
           "fixed_budget",
           "tickets",
           "sponsorship",
-          "expenses"
+          "expenses",
+          "purchases"
         ],
         "properties": {
           "fixed_budget": {
@@ -2873,6 +3221,10 @@
             "format": "int64"
           },
           "expenses": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "purchases": {
             "type": "integer",
             "format": "int64"
           }
@@ -2947,6 +3299,10 @@
     {
       "name": "finances",
       "description": "Club cofre and ledger"
+    },
+    {
+      "name": "auction",
+      "description": "Daily auction: lots drawn by band each day, open bids held from the cofre, AI clubs bidding up to their ceiling"
     },
     {
       "name": "lineups",

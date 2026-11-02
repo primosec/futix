@@ -6,6 +6,7 @@ pub const FIXED_BUDGET: &str = "fixed_budget";
 pub const TICKETS: &str = "tickets";
 pub const SPONSORSHIP: &str = "sponsorship";
 pub const EXPENSES: &str = "expenses";
+pub const PURCHASE: &str = "purchase";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewEntry {
@@ -13,6 +14,7 @@ pub struct NewEntry {
     pub kind: &'static str,
     pub amount: i64,
     pub match_id: Option<Uuid>,
+    pub lot_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,13 +38,14 @@ pub async fn post(
     let kinds: Vec<&str> = entries.iter().map(|entry| entry.kind).collect();
     let amounts: Vec<i64> = entries.iter().map(|entry| entry.amount).collect();
     let matches: Vec<Option<Uuid>> = entries.iter().map(|entry| entry.match_id).collect();
+    let lots: Vec<Option<Uuid>> = entries.iter().map(|entry| entry.lot_id).collect();
     let result = sqlx::query!(
         r#"
         WITH posted AS (
-            INSERT INTO ledger_entries (league_id, season_id, club_id, kind, amount, match_id)
-            SELECT $1, $2, club_id, kind, amount, match_id
-            FROM UNNEST($3::uuid[], $4::text[], $5::int8[], $6::uuid[])
-                AS entry (club_id, kind, amount, match_id)
+            INSERT INTO ledger_entries (league_id, season_id, club_id, kind, amount, match_id, lot_id)
+            SELECT $1, $2, club_id, kind, amount, match_id, lot_id
+            FROM UNNEST($3::uuid[], $4::text[], $5::int8[], $6::uuid[], $7::uuid[])
+                AS entry (club_id, kind, amount, match_id, lot_id)
             RETURNING club_id, amount
         )
         UPDATE clubs c SET balance = c.balance + totals.amount
@@ -55,6 +58,7 @@ pub async fn post(
         &kinds as &[&str],
         &amounts,
         &matches as &[Option<Uuid>],
+        &lots as &[Option<Uuid>],
     )
     .execute(connection)
     .await?;

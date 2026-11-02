@@ -8,7 +8,8 @@ use utoipa::ToSchema;
 
 use crate::{
     domain::{
-        account::AccountError, league::LeagueError, matchday::PlanError, roster::ReleaseError,
+        account::AccountError, league::LeagueError, market::BidError, matchday::PlanError,
+        roster::ReleaseError,
     },
     services::{accounts::AccountsError, catalog::CatalogError, leagues::LeaguesError},
 };
@@ -138,13 +139,19 @@ impl From<LeaguesError> for AppError {
             LeaguesError::DivisionFull => Self::Conflict("division_full"),
             LeaguesError::UnknownTeam => Self::Unprocessable("unknown_team"),
             LeaguesError::DivisionsIncomplete => Self::Conflict("divisions_incomplete"),
-            LeaguesError::NotInPreparation => Self::Conflict("league_not_in_preparation"),
             LeaguesError::Release(ReleaseError::NotInSquad(_)) | LeaguesError::PlayerNotInClub => {
                 Self::Unprocessable("player_not_in_club")
             }
             LeaguesError::LineupLocked => Self::Conflict("lineup_locked"),
             LeaguesError::StillInSetup => Self::Conflict("league_in_setup"),
             LeaguesError::LineupUnavailable => Self::Conflict("lineup_unavailable"),
+            LeaguesError::LotClosed => Self::Conflict("lot_closed"),
+            LeaguesError::BaseOnly => Self::Conflict("base_players_only"),
+            LeaguesError::Bid(BidError::BelowMinimum) => Self::Unprocessable("bid_too_low"),
+            LeaguesError::Bid(BidError::InsufficientFunds) => Self::Conflict("insufficient_funds"),
+            LeaguesError::Bid(BidError::AlreadyLeading) => Self::Conflict("already_leading"),
+            LeaguesError::Bid(BidError::SquadFull) => Self::Conflict("squad_full"),
+            LeaguesError::Bid(BidError::OwnPlayer) => Self::Conflict("own_player"),
             LeaguesError::Plan(PlanError::UnknownFormation) => {
                 Self::Unprocessable("invalid_formation")
             }

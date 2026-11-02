@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod auction;
 pub mod catalog;
 pub mod clubs;
 pub mod convert;

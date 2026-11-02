@@ -1,3 +1,4 @@
+mod auction;
 mod auth;
 mod catalog;
 mod clubs;
@@ -37,6 +38,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(clubs::claim))
         .routes(routes!(lineups::show, lineups::save))
         .routes(routes!(finances::show))
+        .routes(routes!(auction::list))
+        .routes(routes!(auction::bid))
         .routes(routes!(players::list))
         .routes(routes!(players::release))
 }

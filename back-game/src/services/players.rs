@@ -52,8 +52,8 @@ pub async fn release(
     if club.coach_id != Some(coach.id) {
         return Err(LeaguesError::NotCoach);
     }
-    if LeagueStatus::parse(&league.status)? != LeagueStatus::Preparation {
-        return Err(LeaguesError::NotInPreparation);
+    if LeagueStatus::parse(&league.status)? == LeagueStatus::Setup {
+        return Err(LeaguesError::StillInSetup);
     }
 
     let squad = world::club_players(&mut *transaction, league_id, &[club_id])

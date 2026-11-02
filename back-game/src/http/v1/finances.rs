@@ -21,6 +21,7 @@ pub(super) struct TotalsResponse {
     tickets: i64,
     sponsorship: i64,
     expenses: i64,
+    purchases: i64,
 }
 
 impl From<Totals> for TotalsResponse {
@@ -30,6 +31,7 @@ impl From<Totals> for TotalsResponse {
             tickets: totals.tickets,
             sponsorship: totals.sponsorship,
             expenses: totals.expenses,
+            purchases: totals.purchases,
         }
     }
 }
@@ -56,6 +58,8 @@ impl From<Entry> for EntryResponse {
 #[derive(Serialize, ToSchema)]
 pub(super) struct FinancesResponse {
     balance: i64,
+    locked: i64,
+    available: i64,
     season_totals: TotalsResponse,
     entries: Vec<EntryResponse>,
 }
@@ -64,6 +68,8 @@ impl From<Finances> for FinancesResponse {
     fn from(finances: Finances) -> Self {
         Self {
             balance: finances.balance,
+            locked: finances.locked,
+            available: finances.balance - finances.locked,
             season_totals: finances.season_totals.into(),
             entries: finances
                 .entries
@@ -85,7 +91,7 @@ impl From<Finances> for FinancesResponse {
         ("club_id" = Uuid, Path, description = "Club id"),
     ),
     responses(
-        (status = OK, description = "The club cofre: balance in whole reais (it may be negative), totals of the current season by kind and its ledger, newest first", body = FinancesResponse),
+        (status = OK, description = "The club cofre: balance in whole reais (it may be negative), the money held by leading bids and what is available, totals of the current season by kind and its ledger, newest first", body = FinancesResponse),
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = FORBIDDEN, description = "forbidden: only the coach of the club", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),

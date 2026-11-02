@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{path_id, types::PositionCode};
 use crate::{
-    domain::roster::RosterPlayer,
+    domain::{attributes::Attributes, roster::RosterPlayer},
     error::{AppError, Problem},
     http::session::{Authenticated, JsonBody},
     services::players,
@@ -35,6 +35,20 @@ pub(super) struct RatingsResponse {
     defesa: u8,
     fisico: u8,
     goleiro: u8,
+}
+
+impl From<&Attributes> for RatingsResponse {
+    fn from(attributes: &Attributes) -> Self {
+        Self {
+            velocidade: attributes.velocidade.value(),
+            finalizacao: attributes.finalizacao.value(),
+            passe: attributes.passe.value(),
+            drible: attributes.drible.value(),
+            defesa: attributes.defesa.value(),
+            fisico: attributes.fisico.value(),
+            goleiro: attributes.goleiro.value(),
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -69,15 +83,7 @@ impl From<RosterPlayer> for PlayerResponse {
                 .map(PositionCode::from)
                 .collect(),
             overall: player.overall().value(),
-            ratings: RatingsResponse {
-                velocidade: attributes.velocidade.value(),
-                finalizacao: attributes.finalizacao.value(),
-                passe: attributes.passe.value(),
-                drible: attributes.drible.value(),
-                defesa: attributes.defesa.value(),
-                fisico: attributes.fisico.value(),
-                goleiro: attributes.goleiro.value(),
-            },
+            ratings: RatingsResponse::from(attributes),
             condition: entry.squad.condition.value(),
             injured_for: entry.injured_for,
             academy: entry.progress.is_academy(),
@@ -139,7 +145,7 @@ pub(super) async fn list(
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = FORBIDDEN, description = "forbidden: only the coach of the club", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
-        (status = CONFLICT, description = "league_not_in_preparation, squad_too_small, last_at_position", body = Problem, content_type = "application/problem+json"),
+        (status = CONFLICT, description = "league_in_setup, squad_too_small, last_at_position", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, description = "invalid_players, player_not_in_club, invalid_request", body = Problem, content_type = "application/problem+json"),
     )
 )]

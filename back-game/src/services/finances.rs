@@ -8,7 +8,8 @@ use super::{
     leagues::{self, LeaguesError},
 };
 use crate::repositories::{
-    ledger::{self, EXPENSES, EntryRow, FIXED_BUDGET, SPONSORSHIP, TICKETS},
+    auction,
+    ledger::{self, EXPENSES, EntryRow, FIXED_BUDGET, PURCHASE, SPONSORSHIP, TICKETS},
     seasons, world,
 };
 
@@ -18,6 +19,7 @@ pub enum EntryKind {
     Tickets,
     Sponsorship,
     Expenses,
+    Purchase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,11 +36,13 @@ pub struct Totals {
     pub tickets: i64,
     pub sponsorship: i64,
     pub expenses: i64,
+    pub purchases: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finances {
     pub balance: i64,
+    pub locked: i64,
     pub season_totals: Totals,
     pub entries: Vec<Entry>,
 }
@@ -59,6 +63,7 @@ pub async fn finances(
     let balance = ledger::balance(pool, league_id, club_id)
         .await?
         .ok_or(LeaguesError::NotFound)?;
+    let locked = auction::locked_by(pool, league_id, club_id).await?;
     let rows = match seasons::current(pool, league_id).await? {
         Some(season) => ledger::entries(pool, league_id, club_id, season.id).await?,
         None => Vec::new(),
@@ -73,12 +78,14 @@ pub async fn finances(
             EntryKind::Tickets => &mut totals.tickets,
             EntryKind::Sponsorship => &mut totals.sponsorship,
             EntryKind::Expenses => &mut totals.expenses,
+            EntryKind::Purchase => &mut totals.purchases,
         };
         *slot += entry.amount;
         totals
     });
     Ok(Finances {
         balance,
+        locked,
         season_totals,
         entries,
     })
@@ -93,6 +100,7 @@ impl TryFrom<EntryRow> for Entry {
             TICKETS => EntryKind::Tickets,
             SPONSORSHIP => EntryKind::Sponsorship,
             EXPENSES => EntryKind::Expenses,
+            PURCHASE => EntryKind::Purchase,
             _ => return Err(DataError::UnknownEntryKind(row.kind)),
         };
         Ok(Self {

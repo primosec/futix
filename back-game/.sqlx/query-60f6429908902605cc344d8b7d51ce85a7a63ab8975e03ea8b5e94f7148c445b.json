@@ -1,0 +1,294 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            l.id, l.origin, l.starting_bid, l.increment, l.opens_at, l.closes_at,\n            l.leader_club_id, c.name AS \"leader_name?\", l.leader_amount, l.status,\n            p.id AS player_id, p.catalog_player_id, p.name, p.age, p.primary_position,\n            p.alternative_positions, p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa,\n            p.fisico, p.goleiro\n        FROM auction_lots l\n        JOIN players p ON p.id = l.player_id\n        LEFT JOIN clubs c ON c.id = l.leader_club_id\n        WHERE l.league_id = $1\n          AND ($2::uuid[] IS NULL OR l.id = ANY($2))\n          AND ($2::uuid[] IS NOT NULL OR l.status = 'open' OR l.closed_at >= $3)\n        ORDER BY l.closes_at, l.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "origin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "starting_bid",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "starting_bid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "increment",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "increment"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "opens_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "opens_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "closes_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "closes_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "leader_club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "leader_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "leader_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "leader_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "leader_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "player_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "catalog_player_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "catalog_player_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "age",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "age"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "primary_position",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "primary_position"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "alternative_positions",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "alternative_positions"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "velocidade",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "velocidade"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "finalizacao",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "finalizacao"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "passe",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "passe"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "drible",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "drible"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "defesa",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "defesa"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "fisico",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "fisico"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "goleiro",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "goleiro"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "60f6429908902605cc344d8b7d51ce85a7a63ab8975e03ea8b5e94f7148c445b"
+}

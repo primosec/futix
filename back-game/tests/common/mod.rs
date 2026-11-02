@@ -114,12 +114,19 @@ async fn stale_databases(server: &PgPool) -> Vec<String> {
 }
 
 async fn drop_database(server: &PgPool, name: &str) {
-    sqlx::query(AssertSqlSafe(format!(
-        r#"DROP DATABASE IF EXISTS "{name}" WITH (FORCE)"#
+    let plain = sqlx::query(AssertSqlSafe(format!(
+        r#"DROP DATABASE IF EXISTS "{name}""#
     )))
     .execute(server)
-    .await
-    .expect("the test role drops its own databases");
+    .await;
+    if plain.is_err() {
+        sqlx::query(AssertSqlSafe(format!(
+            r#"DROP DATABASE IF EXISTS "{name}" WITH (FORCE)"#
+        )))
+        .execute(server)
+        .await
+        .expect("the test role drops its own databases");
+    }
     sqlx::query("DELETE FROM test_databases WHERE name = $1")
         .bind(name)
         .execute(server)

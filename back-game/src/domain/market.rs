@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+
 use super::{calendar::Weekday, economy::Money, rating::Rating, roster::Role};
 
 pub const FOREIGN_PRICE_PERCENT: i64 = 150;
@@ -63,6 +65,15 @@ pub enum Band {
 
 impl Band {
     pub const ALL: [Self; 3] = [Self::Star, Self::Good, Self::Squad];
+
+    #[must_use]
+    pub const fn bounds(self) -> (u8, u8) {
+        match self {
+            Self::Star => (85, 99),
+            Self::Good => (75, 84),
+            Self::Squad => (65, 74),
+        }
+    }
 
     #[must_use]
     pub const fn of(overall: Rating) -> Option<Self> {
@@ -181,6 +192,21 @@ pub struct Lot<C> {
 
 impl<C: Copy + PartialEq> Lot<C> {
     #[must_use]
+    pub const fn restore(
+        starting_bid: Money,
+        increment: Money,
+        seller: Option<C>,
+        leader: Option<Bid<C>>,
+    ) -> Self {
+        Self {
+            starting_bid,
+            increment,
+            seller,
+            leader,
+        }
+    }
+
+    #[must_use]
     pub fn new(overall: Rating, origin: Origin) -> Self {
         Self {
             starting_bid: starting_bid(overall, origin),
@@ -262,6 +288,11 @@ impl Wallet {
     }
 
     #[must_use]
+    pub const fn holding(balance: Money, locked: Money) -> Self {
+        Self { balance, locked }
+    }
+
+    #[must_use]
     pub const fn balance(self) -> Money {
         self.balance
     }
@@ -302,11 +333,60 @@ impl Wallet {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AiBidder<C> {
+    pub club: C,
+    pub ceiling: Money,
+    pub capacity: Capacity,
+}
+
+pub fn ai_bidding<C: Copy + PartialEq>(lot: &mut Lot<C>, bidders: &[AiBidder<C>]) -> Vec<Bid<C>> {
+    let mut bidders = bidders.to_vec();
+    bidders.sort_by_key(|bidder| Reverse(bidder.ceiling));
+    let mut placed = Vec::new();
+    loop {
+        let minimum = lot.minimum_bid();
+        let leader = lot.leader().map(|bid| bid.club);
+        let Some(position) = bidders
+            .iter()
+            .position(|bidder| Some(bidder.club) != leader && bidder.ceiling >= minimum)
+        else {
+            break;
+        };
+        let Some(bidder) = bidders.get(position).copied() else {
+            break;
+        };
+        match lot.bid(bidder.club, minimum, bidder.capacity) {
+            Ok(previous) => {
+                placed.push(Bid {
+                    club: bidder.club,
+                    amount: minimum,
+                });
+                if let Some(entry) = bidders.get_mut(position) {
+                    entry.capacity.available -= minimum;
+                    entry.capacity.free_places = entry.capacity.free_places.saturating_sub(1);
+                }
+                if let Some(previous) = previous
+                    && let Some(entry) = bidders
+                        .iter_mut()
+                        .find(|bidder| bidder.club == previous.club)
+                {
+                    entry.capacity.available += previous.amount;
+                    entry.capacity.free_places += 1;
+                }
+            }
+            Err(_) => {
+                bidders.remove(position);
+            }
+        }
+    }
+    placed
+}
 #[cfg(test)]
 mod tests {
     use super::{
-        Band, Bid, BidError, Capacity, Lot, Origin, Wallet, ai_spending_limit, ai_valuation,
-        daily_lots, minimum_increment, starting_bid,
+        AiBidder, Band, Bid, BidError, Capacity, Lot, Origin, Wallet, ai_bidding,
+        ai_spending_limit, ai_valuation, daily_lots, minimum_increment, starting_bid,
     };
     use crate::domain::{calendar::Weekday, economy::Money, rating::Rating, roster::Role};
 
@@ -493,5 +573,71 @@ mod tests {
         assert_eq!(ai_valuation(mil(2_000), Role::Starter, 6), mil(3_800));
         assert_eq!(ai_valuation(mil(2_000), Role::Starter, 12), mil(3_800));
         assert_eq!(ai_valuation(mil(2_000), Role::Reserve, 5), mil(2_000));
+    }
+
+    fn bidder(club: char, ceiling: i64, available: i64) -> AiBidder<char> {
+        AiBidder {
+            club,
+            ceiling: mil(ceiling),
+            capacity: Capacity {
+                available: mil(available),
+                free_places: 1,
+            },
+        }
+    }
+
+    #[test]
+    fn the_ai_with_the_highest_ceiling_wins_once_the_second_reaches_its_ceiling() {
+        let mut lot: Lot<char> = Lot::new(rating(75), Origin::Domestic);
+        let bids = ai_bidding(
+            &mut lot,
+            &[bidder('A', 1_200, 9_000), bidder('B', 1_500, 9_000)],
+        );
+        assert_eq!(
+            lot.leader(),
+            Some(Bid {
+                club: 'B',
+                amount: mil(1_200)
+            })
+        );
+        assert_eq!(
+            bids.first(),
+            Some(&Bid {
+                club: 'B',
+                amount: mil(1_100)
+            })
+        );
+        assert!(bids.iter().all(|bid| bid.amount <= mil(1_200)));
+    }
+
+    #[test]
+    fn the_ai_answers_a_human_lead_up_to_its_ceiling() {
+        let mut lot: Lot<char> = Lot::new(rating(75), Origin::Domestic);
+        lot.bid('H', mil(1_300), room(mil(9_000)))
+            .expect("the human bid");
+        ai_bidding(&mut lot, &[bidder('A', 1_500, 9_000)]);
+        assert_eq!(
+            lot.leader(),
+            Some(Bid {
+                club: 'A',
+                amount: mil(1_350)
+            })
+        );
+        lot.bid('H', mil(1_600), room(mil(9_000)))
+            .expect("the human bid again");
+        assert_eq!(
+            ai_bidding(&mut lot, &[bidder('A', 1_500, 9_000)]),
+            Vec::new()
+        );
+        assert_eq!(lot.leader().map(|bid| bid.club), Some('H'));
+    }
+
+    #[test]
+    fn an_ai_without_money_or_room_stays_out() {
+        let mut lot: Lot<char> = Lot::new(rating(75), Origin::Domestic);
+        let mut full = bidder('F', 3_000, 9_000);
+        full.capacity.free_places = 0;
+        ai_bidding(&mut lot, &[bidder('P', 3_000, 500), full]);
+        assert_eq!(lot.leader(), None);
     }
 }
