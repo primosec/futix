@@ -1170,7 +1170,159 @@
         ]
       }
     },
+    "/v1/leagues/{id}/matches": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "operationId": "list_matches",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "division",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 2,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "club_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matches of the current season by kickoff; cup matches have no clubs until the first half ends. Empty with no season while the league is being set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_division, invalid_club",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/leagues/{id}/preparation": {
+      "get": {
+        "tags": [
+          "leagues"
+        ],
+        "operationId": "preparation_options",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Mondays the season may start on, earliest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationOptionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "league_not_in_setup",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
       "post": {
         "tags": [
           "leagues"
@@ -1188,9 +1340,19 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPreparationRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "The preparation week started; clubs without a coach keep their 26 best and the season start is scheduled",
+            "description": "The preparation week started: clubs without a coach keep their 26 best, and the season fixtures are drawn and scheduled from the chosen Monday (the earliest option when omitted)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1231,6 +1393,16 @@
           },
           "409": {
             "description": "league_not_in_setup, divisions_incomplete",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_season_start, invalid_request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1382,6 +1554,13 @@
           }
         }
       },
+      "Competition": {
+        "type": "string",
+        "enum": [
+          "league",
+          "cup"
+        ]
+      },
       "CreateLeagueRequest": {
         "type": "object",
         "required": [
@@ -1521,12 +1700,12 @@
             ],
             "format": "date-time"
           },
-          "season_starts_at": {
+          "season_starts_on": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date"
           },
           "is_owner": {
             "type": "boolean"
@@ -1569,6 +1748,80 @@
           }
         },
         "additionalProperties": false
+      },
+      "MatchClubResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "MatchResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "competition",
+          "division",
+          "round",
+          "slot",
+          "kickoff_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "competition": {
+            "$ref": "#/components/schemas/Competition"
+          },
+          "division": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 2,
+            "minimum": 1
+          },
+          "round": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "slot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kickoff_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "home": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchClubResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "away": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchClubResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "PlayerListResponse": {
         "type": "object",
@@ -1660,6 +1913,21 @@
           "PE",
           "ATA"
         ]
+      },
+      "PreparationOptionsResponse": {
+        "type": "object",
+        "required": [
+          "season_start_options"
+        ],
+        "properties": {
+          "season_start_options": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        }
       },
       "Problem": {
         "type": "object",
@@ -1818,6 +2086,47 @@
           "admin"
         ]
       },
+      "ScheduleResponse": {
+        "type": "object",
+        "required": [
+          "matches"
+        ],
+        "properties": {
+          "season": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeasonResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchResponse"
+            }
+          }
+        }
+      },
+      "SeasonResponse": {
+        "type": "object",
+        "required": [
+          "number",
+          "starts_on"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "SourceLeagueListResponse": {
         "type": "object",
         "required": [
@@ -1869,6 +2178,20 @@
             "minimum": 0
           }
         }
+      },
+      "StartPreparationRequest": {
+        "type": "object",
+        "properties": {
+          "season_starts_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-11-16"
+          }
+        },
+        "additionalProperties": false
       },
       "TeamListResponse": {
         "type": "object",
@@ -1958,6 +2281,10 @@
     {
       "name": "leagues",
       "description": "Leagues, membership and the preparation week"
+    },
+    {
+      "name": "matches",
+      "description": "Season fixtures, drawn when the preparation starts"
     },
     {
       "name": "clubs",

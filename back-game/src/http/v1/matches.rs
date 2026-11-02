@@ -1,0 +1,139 @@
+use axum::{
+    Json,
+    extract::{Path, State},
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::{path_id, types::CompetitionName};
+use crate::{
+    error::{AppError, Problem},
+    http::session::{Authenticated, QueryParams},
+    services::{
+        clubs::Division,
+        seasons::{self, Match, MatchClub, Schedule},
+    },
+    state::AppState,
+};
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(super) struct MatchQuery {
+    #[param(value_type = Option<i16>, minimum = 1, maximum = 2)]
+    division: Option<String>,
+    #[param(value_type = Option<Uuid>)]
+    club_id: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct SeasonResponse {
+    number: i16,
+    starts_on: NaiveDate,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct MatchClubResponse {
+    id: Uuid,
+    name: String,
+}
+
+impl From<MatchClub> for MatchClubResponse {
+    fn from(club: MatchClub) -> Self {
+        Self {
+            id: club.id,
+            name: club.name,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct MatchResponse {
+    id: Uuid,
+    competition: CompetitionName,
+    #[schema(minimum = 1, maximum = 2)]
+    division: i16,
+    round: i16,
+    slot: i16,
+    kickoff_at: DateTime<Utc>,
+    home: Option<MatchClubResponse>,
+    away: Option<MatchClubResponse>,
+}
+
+impl From<Match> for MatchResponse {
+    fn from(game: Match) -> Self {
+        Self {
+            id: game.id,
+            competition: game.competition.into(),
+            division: game.division,
+            round: game.round,
+            slot: game.slot,
+            kickoff_at: game.kickoff_at,
+            home: game.home.map(MatchClubResponse::from),
+            away: game.away.map(MatchClubResponse::from),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct ScheduleResponse {
+    season: Option<SeasonResponse>,
+    matches: Vec<MatchResponse>,
+}
+
+impl From<Schedule> for ScheduleResponse {
+    fn from(schedule: Schedule) -> Self {
+        Self {
+            season: schedule.season.map(|season| SeasonResponse {
+                number: season.number,
+                starts_on: season.starts_on,
+            }),
+            matches: schedule
+                .matches
+                .into_iter()
+                .map(MatchResponse::from)
+                .collect(),
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/leagues/{id}/matches",
+    operation_id = "list_matches",
+    tag = "matches",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "League id"), MatchQuery),
+    responses(
+        (status = OK, description = "Matches of the current season by kickoff; cup matches have no clubs until the first half ends. Empty with no season while the league is being set up", body = ScheduleResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "invalid_division, invalid_club", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn list(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+    Path(league_id): Path<String>,
+    QueryParams(query): QueryParams<MatchQuery>,
+) -> Result<Json<ScheduleResponse>, AppError> {
+    let division = query
+        .division
+        .as_deref()
+        .map(|raw| {
+            raw.parse::<i64>()
+                .ok()
+                .and_then(Division::parse)
+                .ok_or(AppError::Unprocessable("invalid_division"))
+        })
+        .transpose()?;
+    let club_id = query
+        .club_id
+        .as_deref()
+        .map(|raw| Uuid::parse_str(raw).map_err(|_| AppError::Unprocessable("invalid_club")))
+        .transpose()?;
+    let schedule =
+        seasons::schedule(&state.db, &user, path_id(&league_id)?, division, club_id).await?;
+    Ok(Json(schedule.into()))
+}

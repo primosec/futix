@@ -1,8 +1,9 @@
 use axum::{
     Json,
-    extract::{FromRequest, FromRequestParts, Request, rejection::JsonRejection},
+    extract::{FromRequest, FromRequestParts, Query, Request, rejection::JsonRejection},
     http::{HeaderMap, HeaderValue, header, request::Parts},
 };
+use serde::de::DeserializeOwned;
 
 use crate::{
     error::AppError,
@@ -44,6 +45,23 @@ where
         Json::<T>::from_request(request, state)
             .await
             .map(|Json(value)| Self(value))
+            .map_err(|rejection| AppError::Rejected(rejection.status()))
+    }
+}
+
+pub struct QueryParams<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for QueryParams<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Query::<T>::from_request_parts(parts, state)
+            .await
+            .map(|Query(value)| Self(value))
             .map_err(|rejection| AppError::Rejected(rejection.status()))
     }
 }

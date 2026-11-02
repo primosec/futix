@@ -1,4 +1,3 @@
-use chrono::{DateTime, Datelike, Days, TimeZone, Utc};
 use chrono_tz::Tz;
 
 pub const LEAGUE_DAYS_PER_WEEK: usize = 6;
@@ -31,7 +30,8 @@ impl Weekday {
         }
     }
 
-    const fn days_from_monday(self) -> u32 {
+    #[must_use]
+    pub const fn days_from_monday(self) -> u32 {
         match self {
             Self::Monday => 0,
             Self::Tuesday => 1,
@@ -42,30 +42,6 @@ impl Weekday {
             Self::Sunday => 6,
         }
     }
-}
-
-#[must_use]
-pub fn opening_weekday(league_rounds: usize) -> Option<Weekday> {
-    season(league_rounds, 0)
-        .into_iter()
-        .find(|day| matches!(day.matchday, Matchday::League(_)))
-        .map(|day| day.weekday)
-}
-
-#[must_use]
-pub fn season_start(preparation_start: DateTime<Utc>, opening: Weekday) -> Option<DateTime<Utc>> {
-    let first_day = preparation_start
-        .with_timezone(&GAME_TIME_ZONE)
-        .date_naive();
-    let earliest = first_day.checked_add_days(Days::new(u64::try_from(PREPARATION_DAYS).ok()?))?;
-    let wait = (7 + opening.days_from_monday() - earliest.weekday().num_days_from_monday()) % 7;
-    let kickoff = earliest
-        .checked_add_days(Days::new(u64::from(wait)))?
-        .and_hms_opt(MATCH_HOUR, 0, 0)?;
-    GAME_TIME_ZONE
-        .from_local_datetime(&kickoff)
-        .earliest()
-        .map(|local| local.with_timezone(&Utc))
 }
 
 #[must_use]
@@ -81,6 +57,15 @@ const LEAGUE_WEEKDAYS: [Weekday; LEAGUE_DAYS_PER_WEEK] = [
     Weekday::Wednesday,
     Weekday::Thursday,
     Weekday::Friday,
+    Weekday::Saturday,
+];
+
+const REST_WEEKDAYS: [Weekday; LEAGUE_DAYS_PER_WEEK] = [
+    Weekday::Wednesday,
+    Weekday::Thursday,
+    Weekday::Tuesday,
+    Weekday::Friday,
+    Weekday::Monday,
     Weekday::Saturday,
 ];
 
@@ -101,34 +86,39 @@ pub struct Day {
 #[must_use]
 pub fn season(league_rounds: usize, cup_stages: usize) -> Vec<Day> {
     let weeks = league_rounds.div_ceil(LEAGUE_DAYS_PER_WEEK);
-    let first_week_rounds = league_rounds - LEAGUE_DAYS_PER_WEEK * weeks.saturating_sub(1);
+    let rest = rest_days(weeks, LEAGUE_DAYS_PER_WEEK * weeks - league_rounds);
     let first_half = league_rounds / 2;
 
-    let eligible: Vec<usize> = (0..weeks)
-        .filter(|week| first_week_rounds + LEAGUE_DAYS_PER_WEEK * week >= first_half)
-        .collect();
+    let mut played = 0;
+    let mut eligible = Vec::with_capacity(weeks);
+    for week in 0..weeks {
+        played += LEAGUE_WEEKDAYS
+            .iter()
+            .filter(|weekday| !rest.contains(&(week, **weekday)))
+            .count();
+        if played >= first_half {
+            eligible.push(week);
+        }
+    }
     let cup_weeks = &eligible[eligible.len().saturating_sub(cup_stages)..];
     let extra_cup_weeks = cup_stages.saturating_sub(cup_weeks.len());
 
-    let mut days = Vec::with_capacity(league_rounds + weeks + extra_cup_weeks);
+    let mut days = Vec::with_capacity(weeks * 7 + extra_cup_weeks);
     let mut round = 0;
     let mut stage = 0;
     for week in 0..weeks {
-        let rounds_this_week = if week == 0 {
-            first_week_rounds
-        } else {
-            LEAGUE_DAYS_PER_WEEK
-        };
-        for weekday in LEAGUE_WEEKDAYS
-            .into_iter()
-            .skip(LEAGUE_DAYS_PER_WEEK - rounds_this_week)
-        {
+        for weekday in LEAGUE_WEEKDAYS {
+            let matchday = if rest.contains(&(week, weekday)) {
+                Matchday::Rest
+            } else {
+                round += 1;
+                Matchday::League(round - 1)
+            };
             days.push(Day {
                 week,
                 weekday,
-                matchday: Matchday::League(round),
+                matchday,
             });
-            round += 1;
         }
         let matchday = if cup_weeks.contains(&week) {
             stage += 1;
@@ -153,15 +143,21 @@ pub fn season(league_rounds: usize, cup_stages: usize) -> Vec<Day> {
     days
 }
 
+fn rest_days(weeks: usize, count: usize) -> Vec<(usize, Weekday)> {
+    REST_WEEKDAYS
+        .into_iter()
+        .flat_map(|weekday| {
+            (1..weeks)
+                .chain((weeks > 0).then_some(0))
+                .map(move |week| (week, weekday))
+        })
+        .take(count)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, Utc};
-
-    use super::{Day, Matchday, Weekday, opening_weekday, preparation, season, season_start};
-
-    fn utc(raw: &str) -> DateTime<Utc> {
-        raw.parse().expect("valid timestamp")
-    }
+    use super::{Day, Matchday, Weekday, preparation, season};
 
     fn league_rounds(days: &[Day]) -> Vec<usize> {
         days.iter()
@@ -182,12 +178,23 @@ mod tests {
             .collect()
     }
 
+    fn midweek_rest(days: &[Day]) -> Vec<(usize, Weekday)> {
+        days.iter()
+            .filter(|day| day.weekday != Weekday::Sunday && day.matchday == Matchday::Rest)
+            .map(|day| (day.week, day.weekday))
+            .collect()
+    }
+
     #[test]
-    fn twenty_clubs_start_on_friday_and_end_with_the_cup_final_on_sunday() {
+    fn twenty_clubs_play_seven_weeks_from_monday_to_the_cup_final_on_sunday() {
         let days = season(38, 3);
         assert_eq!(league_rounds(&days), (0..38).collect::<Vec<_>>());
-        assert_eq!(days.first().map(|day| day.weekday), Some(Weekday::Friday));
-        assert_eq!(days.len(), 38 + 7);
+        assert_eq!(days.len(), 7 * 7);
+        let first = days.first().copied().expect("a season has days");
+        assert_eq!(
+            (first.weekday, first.matchday),
+            (Weekday::Monday, Matchday::League(0))
+        );
 
         let last = days.last().copied().expect("a season has days");
         assert_eq!(last.weekday, Weekday::Sunday);
@@ -201,7 +208,38 @@ mod tests {
     }
 
     #[test]
-    fn the_cup_starts_only_after_the_first_half_of_the_league() {
+    fn the_four_spare_days_are_wednesdays_of_the_second_to_fifth_weeks() {
+        assert_eq!(
+            midweek_rest(&season(38, 3)),
+            (1..=4)
+                .map(|week| (week, Weekday::Wednesday))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            midweek_rest(&season(34, 3)),
+            vec![(1, Weekday::Wednesday), (2, Weekday::Wednesday)]
+        );
+    }
+
+    #[test]
+    fn the_cup_plays_on_the_last_three_sundays_after_the_first_half() {
+        let days = season(38, 3);
+        let sundays: Vec<(usize, Matchday)> = days
+            .iter()
+            .filter(|day| day.weekday == Weekday::Sunday)
+            .map(|day| (day.week, day.matchday))
+            .collect();
+        assert_eq!(
+            sundays.get(4..),
+            Some(
+                [
+                    (4, Matchday::Cup(0)),
+                    (5, Matchday::Cup(1)),
+                    (6, Matchday::Cup(2))
+                ]
+                .as_slice()
+            )
+        );
         for rounds in [34, 38] {
             let days = season(rounds, 3);
             let cup = cup_days(&days);
@@ -217,27 +255,32 @@ mod tests {
     }
 
     #[test]
-    fn every_week_has_a_sunday_and_at_most_six_league_days() {
+    fn every_week_runs_from_monday_to_sunday() {
         let days = season(38, 3);
         for week in 0..7 {
-            let in_week: Vec<&Day> = days.iter().filter(|day| day.week == week).collect();
-            assert!(in_week.len() <= 7);
-            assert_eq!(in_week.last().map(|day| day.weekday), Some(Weekday::Sunday));
+            let in_week: Vec<Weekday> = days
+                .iter()
+                .filter(|day| day.week == week)
+                .map(|day| day.weekday)
+                .collect();
+            assert_eq!(in_week.len(), 7);
+            assert_eq!(in_week.first(), Some(&Weekday::Monday));
+            assert_eq!(in_week.last(), Some(&Weekday::Sunday));
         }
     }
 
     #[test]
     fn the_preparation_week_ends_the_day_before_the_league_starts() {
         assert_eq!(
-            preparation(Weekday::Friday),
+            preparation(Weekday::Monday),
             vec![
-                Weekday::Friday,
-                Weekday::Saturday,
-                Weekday::Sunday,
                 Weekday::Monday,
                 Weekday::Tuesday,
                 Weekday::Wednesday,
                 Weekday::Thursday,
+                Weekday::Friday,
+                Weekday::Saturday,
+                Weekday::Sunday,
             ]
         );
     }
@@ -262,49 +305,5 @@ mod tests {
             .collect();
         assert_eq!(stages, vec![0, 1, 2]);
         assert_eq!(league_rounds(&days).len(), 6);
-    }
-
-    #[test]
-    fn twenty_clubs_open_on_friday_and_eighteen_on_wednesday() {
-        assert_eq!(opening_weekday(38), Some(Weekday::Friday));
-        assert_eq!(opening_weekday(34), Some(Weekday::Wednesday));
-        assert_eq!(opening_weekday(0), None);
-    }
-
-    #[test]
-    fn the_season_starts_on_the_opening_weekday_after_a_full_preparation_week() {
-        let tuesday = utc("2026-11-03T13:00:00Z");
-        assert_eq!(
-            season_start(tuesday, Weekday::Friday),
-            Some(utc("2026-11-13T23:00:00Z"))
-        );
-        let thursday = utc("2026-11-05T15:00:00Z");
-        assert_eq!(
-            season_start(thursday, Weekday::Friday),
-            Some(utc("2026-11-13T23:00:00Z"))
-        );
-        let friday_morning = utc("2026-11-06T12:00:00Z");
-        assert_eq!(
-            season_start(friday_morning, Weekday::Friday),
-            Some(utc("2026-11-13T23:00:00Z"))
-        );
-        assert_eq!(
-            season_start(tuesday, Weekday::Wednesday),
-            Some(utc("2026-11-11T23:00:00Z"))
-        );
-    }
-
-    #[test]
-    fn the_preparation_counts_days_in_brasilia_time() {
-        let friday_night_in_brasilia = utc("2026-11-07T02:30:00Z");
-        assert_eq!(
-            season_start(friday_night_in_brasilia, Weekday::Friday),
-            Some(utc("2026-11-13T23:00:00Z"))
-        );
-        let saturday_in_brasilia = utc("2026-11-07T03:30:00Z");
-        assert_eq!(
-            season_start(saturday_in_brasilia, Weekday::Friday),
-            Some(utc("2026-11-20T23:00:00Z"))
-        );
     }
 }

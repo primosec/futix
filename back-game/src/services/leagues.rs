@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use rand::rngs::ChaCha8Rng;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -15,6 +15,7 @@ use crate::{
         league::{ClubMode, LeagueCode, LeagueError, LeagueName, LeagueStatus},
         player::{Player, PlayerError},
         roster::ReleaseError,
+        schedule::StartError,
         setup::{self, Candidate, DIVISION_CLUBS},
     },
     repositories::{
@@ -69,7 +70,9 @@ pub enum LeaguesError {
     NotInPreparation,
     #[error(transparent)]
     Release(#[from] ReleaseError),
-    #[error("the season start could not be scheduled")]
+    #[error(transparent)]
+    SeasonStart(#[from] StartError),
+    #[error("the season could not be scheduled")]
     Schedule,
     #[error("could not find a free league code")]
     CodeExhausted,
@@ -92,7 +95,7 @@ pub struct League {
     pub source_league: String,
     pub status: LeagueStatus,
     pub preparation_started_at: Option<DateTime<Utc>>,
-    pub season_starts_at: Option<DateTime<Utc>>,
+    pub season_starts_on: Option<NaiveDate>,
     pub is_owner: bool,
     pub members: i64,
     pub missing_first: i64,
@@ -110,7 +113,7 @@ impl League {
             source_league: row.source_league,
             status: LeagueStatus::parse(&row.status)?,
             preparation_started_at: row.preparation_started_at,
-            season_starts_at: row.season_starts_at,
+            season_starts_on: row.season_starts_on,
             is_owner: row.owner_id == viewer,
             members: row.members,
             missing_first: (full - row.first_clubs).max(0),

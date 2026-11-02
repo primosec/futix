@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO season_clubs (league_id, season_id, club_id, division, draw_rank)\n        SELECT $1, $2, club_id, division, draw_rank\n        FROM UNNEST($3::uuid[], $4::int2[], $5::int2[]) AS input (club_id, division, draw_rank)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Int2Array",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dcc8780677f66f366e782a4f50107079c08c884856f0de0229a9b7810a5ce0c8"
+}

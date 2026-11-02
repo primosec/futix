@@ -18,6 +18,8 @@ pub enum DataError {
     OutOfRange(i64),
     #[error("unknown stored position {0:?}")]
     UnknownPosition(String),
+    #[error("unknown stored competition {0:?}")]
+    UnknownCompetition(String),
     #[error(transparent)]
     Player(#[from] PlayerError),
 }

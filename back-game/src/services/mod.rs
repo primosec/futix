@@ -5,5 +5,6 @@ pub mod convert;
 pub mod leagues;
 pub mod players;
 pub mod preparation;
+pub mod seasons;
 pub mod squads;
 pub mod throttle;

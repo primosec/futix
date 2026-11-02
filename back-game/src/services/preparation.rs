@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
+use rand::rngs::ChaCha8Rng;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -8,21 +9,45 @@ use super::{
     accounts::CurrentUser,
     convert,
     leagues::{self, League, LeaguesError, lock_setup},
+    squads,
 };
 use crate::{
     domain::{
-        calendar,
+        league::LeagueStatus,
         roster::{MAX_SQUAD, Roster, RosterPlayer},
+        schedule,
         setup::{DIVISION_CLUBS, LEAGUE_ROUNDS},
     },
     repositories::{
         leagues as league_rows,
-        world::{self, PlayerRow},
+        seasons::{self, NewCupSlot, NewFixture, SeasonClub},
+        world::{self, ClubLock, PlayerRow},
     },
 };
 
 const FIRST_DIVISION: i16 = 1;
 const SECOND_DIVISION: i16 = 2;
+const FIRST_SEASON: i16 = 1;
+
+#[derive(Debug, Default)]
+struct SeasonPlan {
+    clubs: Vec<SeasonClub>,
+    fixtures: Vec<NewFixture>,
+    cup: Vec<NewCupSlot>,
+}
+
+pub async fn options(
+    pool: &PgPool,
+    user: &CurrentUser,
+    league_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Vec<NaiveDate>, LeaguesError> {
+    let league = leagues::find(pool, user, league_id).await?;
+    if league.status != LeagueStatus::Setup {
+        return Err(LeaguesError::NotInSetup);
+    }
+    Ok(schedule::start_options(now))
+}
 
 #[tracing::instrument(skip(pool, owner, now), fields(owner_id = %owner.id))]
 pub async fn start(
@@ -30,10 +55,11 @@ pub async fn start(
     owner: &CurrentUser,
     league_id: Uuid,
     now: DateTime<Utc>,
+    chosen: Option<NaiveDate>,
 ) -> Result<League, LeaguesError> {
     leagues::find(pool, owner, league_id).await?;
-    let opening = calendar::opening_weekday(LEAGUE_ROUNDS).ok_or(LeaguesError::Schedule)?;
-    let season_starts_at = calendar::season_start(now, opening).ok_or(LeaguesError::Schedule)?;
+    let starts_on = schedule::season_start(now, chosen)?;
+    let mut rng = squads::rng()?;
 
     let mut transaction = pool.begin().await?;
     lock_setup(&mut transaction, owner, league_id).await?;
@@ -57,14 +83,21 @@ pub async fn start(
     let rows = world::club_players(&mut *transaction, league_id, &without_coach).await?;
     let released = cut_to_squad_limit(&rows)?;
     world::release_players(&mut transaction, league_id, &released).await?;
-    if !league_rows::start_preparation(&mut transaction, league_id, now, season_starts_at).await? {
+    if !league_rows::start_preparation(&mut transaction, league_id, now).await? {
         return Err(LeaguesError::NotInSetup);
     }
+
+    let plan = plan_season(&clubs, starts_on, &mut rng)?;
+    let season_id = seasons::insert(&mut transaction, league_id, FIRST_SEASON, starts_on).await?;
+    seasons::insert_clubs(&mut transaction, league_id, season_id, &plan.clubs).await?;
+    seasons::insert_fixtures(&mut transaction, league_id, season_id, &plan.fixtures).await?;
+    seasons::insert_cup_slots(&mut transaction, league_id, season_id, &plan.cup).await?;
     transaction.commit().await?;
     tracing::info!(
         %league_id,
         released = released.len(),
-        %season_starts_at,
+        %starts_on,
+        fixtures = plan.fixtures.len(),
         "preparation started"
     );
     leagues::find(pool, owner, league_id).await
@@ -83,4 +116,57 @@ fn cut_to_squad_limit(rows: &[PlayerRow]) -> Result<Vec<Uuid>, LeaguesError> {
         .flat_map(|players| Roster::new(players).trim_to(MAX_SQUAD, None))
         .map(|player| player.squad.id.as_uuid())
         .collect())
+}
+
+fn plan_season(
+    clubs: &[ClubLock],
+    starts_on: NaiveDate,
+    rng: &mut ChaCha8Rng,
+) -> Result<SeasonPlan, LeaguesError> {
+    let mut plan = SeasonPlan::default();
+    for division in [FIRST_DIVISION, SECOND_DIVISION] {
+        let members: Vec<Uuid> = clubs
+            .iter()
+            .filter(|club| club.division == division)
+            .map(|club| club.id)
+            .collect();
+        for (club_id, place) in members
+            .iter()
+            .zip(schedule::draw_places(members.len(), rng))
+        {
+            plan.clubs.push(SeasonClub {
+                club_id: *club_id,
+                division,
+                draw_rank: number(place)?,
+            });
+        }
+        let fixtures = schedule::league_fixtures(members.len(), starts_on, rng)
+            .ok_or(LeaguesError::Schedule)?;
+        for fixture in fixtures {
+            let side = |index: usize| members.get(index).copied().ok_or(LeaguesError::Schedule);
+            plan.fixtures.push(NewFixture {
+                division,
+                round: number(fixture.round)?,
+                slot: number(fixture.slot)?,
+                kickoff_at: schedule::kickoff(fixture.date).ok_or(LeaguesError::Schedule)?,
+                home_club_id: side(fixture.home)?,
+                away_club_id: side(fixture.away)?,
+            });
+        }
+    }
+    for slot in schedule::cup_slots(LEAGUE_ROUNDS, starts_on).ok_or(LeaguesError::Schedule)? {
+        plan.cup.push(NewCupSlot {
+            round: number(slot.stage)?,
+            slot: number(slot.slot)?,
+            kickoff_at: schedule::kickoff(slot.date).ok_or(LeaguesError::Schedule)?,
+        });
+    }
+    Ok(plan)
+}
+
+fn number(index: usize) -> Result<i16, LeaguesError> {
+    index
+        .checked_add(1)
+        .and_then(|value| i16::try_from(value).ok())
+        .ok_or(LeaguesError::Schedule)
 }

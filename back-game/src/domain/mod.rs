@@ -17,6 +17,7 @@ pub mod position;
 pub mod progression;
 pub mod rating;
 pub mod roster;
+pub mod schedule;
 pub mod setup;
 pub mod standings;
 pub mod tactic;

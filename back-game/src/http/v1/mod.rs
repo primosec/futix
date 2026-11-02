@@ -3,6 +3,7 @@ mod catalog;
 mod clubs;
 mod invites;
 mod leagues;
+mod matches;
 mod players;
 mod types;
 
@@ -23,7 +24,11 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(leagues::list, leagues::create))
         .routes(routes!(leagues::join))
         .routes(routes!(leagues::show))
-        .routes(routes!(leagues::start_preparation))
+        .routes(routes!(
+            leagues::preparation_options,
+            leagues::start_preparation
+        ))
+        .routes(routes!(matches::list))
         .routes(routes!(clubs::list, clubs::add))
         .routes(routes!(clubs::show, clubs::replace))
         .routes(routes!(clubs::claim))

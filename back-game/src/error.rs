@@ -7,7 +7,9 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    domain::{account::AccountError, league::LeagueError, roster::ReleaseError},
+    domain::{
+        account::AccountError, league::LeagueError, roster::ReleaseError, schedule::StartError,
+    },
     services::{accounts::AccountsError, catalog::CatalogError, leagues::LeaguesError},
 };
 
@@ -144,7 +146,11 @@ impl From<LeaguesError> for AppError {
             LeaguesError::Release(ReleaseError::LastAtPosition(_)) => {
                 Self::Conflict("last_at_position")
             }
-            LeaguesError::Schedule
+            LeaguesError::SeasonStart(StartError::NotMonday | StartError::OutOfWindow) => {
+                Self::Unprocessable("invalid_season_start")
+            }
+            LeaguesError::SeasonStart(StartError::OutOfRange)
+            | LeaguesError::Schedule
             | LeaguesError::CodeExhausted
             | LeaguesError::Data(_)
             | LeaguesError::Player(_)

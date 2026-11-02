@@ -23,6 +23,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "invites", description = "Invites created by administrators"),
         (name = "catalog", description = "Leagues and teams of the player catalog"),
         (name = "leagues", description = "Leagues, membership and the preparation week"),
+        (name = "matches", description = "Season fixtures, drawn when the preparation starts"),
         (name = "clubs", description = "Clubs of a league: claim, replace and complete divisions"),
         (name = "players", description = "Squads and releases"),
     )

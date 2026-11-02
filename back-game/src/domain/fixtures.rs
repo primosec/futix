@@ -6,31 +6,29 @@ pub fn double_round_robin(teams: usize) -> Vec<Round> {
         return Vec::new();
     }
     let slots = teams + teams % 2;
-    let mut rotation: Vec<usize> = (0..slots).collect();
-    let mut first_leg = Vec::with_capacity(slots - 1);
+    let pivot = slots - 1;
+    let cycle = slots - 1;
+    let mut first_leg = Vec::with_capacity(cycle);
 
-    for round in 0..slots - 1 {
+    for round in 0..cycle {
         let mut matches = Vec::with_capacity(slots / 2);
-        for index in 0..slots / 2 {
-            let (Some(&first), Some(&second)) =
-                (rotation.get(index), rotation.get(slots - 1 - index))
-            else {
-                continue;
-            };
-            if first >= teams || second >= teams {
-                continue;
-            }
-            let pairing = if (round + index) % 2 == 0 {
-                (first, second)
+        let before_the_turn = round + 2 >= cycle;
+        matches.push(if (round % 2 == 0) == before_the_turn {
+            (pivot, round)
+        } else {
+            (round, pivot)
+        });
+        for step in 1..slots / 2 {
+            let up = (round + step) % cycle;
+            let down = (round + cycle - step) % cycle;
+            matches.push(if step % 2 == 1 {
+                (up, down)
             } else {
-                (second, first)
-            };
-            matches.push(pairing);
+                (down, up)
+            });
         }
+        matches.retain(|&(home, away)| home < teams && away < teams);
         first_leg.push(matches);
-        if let Some(last) = rotation.pop() {
-            rotation.insert(1, last);
-        }
     }
 
     let second_leg: Vec<Round> = first_leg
@@ -45,6 +43,30 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::double_round_robin;
+
+    fn longest_run(teams: usize, team: usize) -> usize {
+        let venues: Vec<bool> = double_round_robin(teams)
+            .iter()
+            .filter_map(|round| {
+                round.iter().find_map(|&(home, away)| {
+                    (home == team || away == team).then_some(home == team)
+                })
+            })
+            .collect();
+        let mut longest = 0;
+        let mut current = 0;
+        let mut previous = None;
+        for venue in venues {
+            current = if previous == Some(venue) {
+                current + 1
+            } else {
+                1
+            };
+            longest = longest.max(current);
+            previous = Some(venue);
+        }
+        longest
+    }
 
     #[test]
     fn twenty_teams_play_thirty_eight_rounds_of_ten_matches() {
@@ -90,6 +112,17 @@ mod tests {
                 .filter(|(home, _)| *home == team)
                 .count();
             assert_eq!(home_games, 19);
+        }
+    }
+
+    #[test]
+    fn no_team_plays_more_than_two_in_a_row_at_home_or_away() {
+        for teams in [16, 18, 20] {
+            let long: Vec<(usize, usize)> = (0..teams)
+                .map(|team| (team, longest_run(teams, team)))
+                .filter(|(_, run)| *run > 2)
+                .collect();
+            assert_eq!(long, Vec::new(), "{teams} teams");
         }
     }
 

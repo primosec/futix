@@ -18,13 +18,14 @@ use back_game::{
         position::Position,
         progression::Progress,
         roster::{MAX_SQUAD, MIN_SQUAD, Roster, RosterPlayer},
+        schedule,
         standings::{Standing, Table},
         tactic::Tactic,
         team::{SquadPlayer, TeamSheet},
     },
     import::ea::ImportedPlayer,
 };
-use rand::{Rng, RngExt, seq::SliceRandom};
+use rand::{Rng, RngExt};
 use uuid::Uuid;
 
 use crate::{
@@ -460,7 +461,5 @@ fn random_tactic(rng: &mut impl Rng) -> Tactic {
 }
 
 fn drawn_table(clubs: usize, rng: &mut impl Rng) -> Table {
-    let mut places: Vec<usize> = (0..clubs).collect();
-    places.shuffle(rng);
-    Table::new(places)
+    Table::new(schedule::draw_places(clubs, rng))
 }

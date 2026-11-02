@@ -67,7 +67,8 @@ impl Division {
         }
     }
 
-    const fn number(self) -> i16 {
+    #[must_use]
+    pub const fn number(self) -> i16 {
         match self {
             Self::First => 1,
             Self::Second => 2,

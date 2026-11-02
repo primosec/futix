@@ -3,6 +3,7 @@ use utoipa::ToSchema;
 
 use crate::domain::{
     account::Role,
+    economy::Competition,
     league::{ClubMode, LeagueStatus},
     position::Position,
 };
@@ -56,6 +57,23 @@ impl From<LeagueStatus> for LeagueStatusName {
             LeagueStatus::Setup => Self::Setup,
             LeagueStatus::Preparation => Self::Preparation,
             LeagueStatus::Season => Self::Season,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = Competition)]
+pub(super) enum CompetitionName {
+    League,
+    Cup,
+}
+
+impl From<Competition> for CompetitionName {
+    fn from(competition: Competition) -> Self {
+        match competition {
+            Competition::League => Self::League,
+            Competition::Cup => Self::Cup,
         }
     }
 }

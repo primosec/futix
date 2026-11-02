@@ -10,7 +10,8 @@ use axum::{
     http::{Method, StatusCode},
 };
 use back_game::domain::{account::Role, calendar::GAME_TIME_ZONE};
-use chrono::{DateTime, Datelike, Duration, Timelike, Utc, Weekday};
+use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, Timelike, Utc, Weekday};
+use chrono_tz::Tz;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -106,14 +107,41 @@ async fn club_id(app: &Router, session: &str, league: &League, name: &str) -> St
 }
 
 async fn start(app: &Router, session: &str, league: &League) -> Reply {
+    start_on(app, session, league, json!({})).await
+}
+
+async fn start_on(app: &Router, session: &str, league: &League, body: Value) -> Reply {
     send(
         app,
         Method::POST,
         &format!("/v1/leagues/{}/preparation", league.id),
         Some(session),
+        Some(body),
+    )
+    .await
+}
+
+async fn schedule(app: &Router, session: &str, league: &League, query: &str) -> Reply {
+    send(
+        app,
+        Method::GET,
+        &format!("/v1/leagues/{}/matches{query}", league.id),
+        Some(session),
         None,
     )
     .await
+}
+
+fn local(raw: &Value) -> DateTime<Tz> {
+    raw.as_str()
+        .expect("timestamp")
+        .parse::<DateTime<Utc>>()
+        .expect("valid timestamp")
+        .with_timezone(&GAME_TIME_ZONE)
+}
+
+fn date(raw: &Value) -> NaiveDate {
+    raw.as_str().expect("date").parse().expect("valid date")
 }
 
 async fn squad(app: &Router, session: &str, league: &League, club: &str) -> Vec<Value> {
@@ -195,19 +223,11 @@ async fn the_owner_starts_the_preparation_and_clubs_without_a_coach_keep_twenty_
         .parse()
         .expect("timestamp");
     assert!(started_at >= before - Duration::seconds(1));
-    let season: DateTime<Utc> = started.body["season_starts_at"]
-        .as_str()
-        .expect("season start")
-        .parse()
-        .expect("timestamp");
-    let kickoff = season.with_timezone(&GAME_TIME_ZONE);
-    assert_eq!(kickoff.weekday(), Weekday::Fri);
-    assert_eq!((kickoff.hour(), kickoff.minute()), (20, 0));
-    let wait = season - started_at;
-    assert!(
-        wait > Duration::days(6) && wait < Duration::days(14),
-        "{wait}"
-    );
+    let starts_on = date(&started.body["season_starts_on"]);
+    assert_eq!(starts_on.weekday(), Weekday::Mon);
+    let today = started_at.with_timezone(&GAME_TIME_ZONE).date_naive();
+    let wait = (starts_on - today).num_days();
+    assert!((7..14).contains(&wait), "{wait}");
 
     let ai_club = club_id(&app, &owner, &league, "A 01").await;
     assert_eq!(squad(&app, &owner, &league, &ai_club).await.len(), 26);
@@ -357,7 +377,7 @@ async fn the_preparation_needs_both_divisions_full_and_a_member() {
     )
     .await;
     assert_eq!(shown.body["status"], "setup");
-    assert_eq!(shown.body["season_starts_at"], Value::Null);
+    assert_eq!(shown.body["season_starts_on"], Value::Null);
     db.finish().await;
 }
 
@@ -389,5 +409,165 @@ async fn base_squads_start_the_preparation_untouched() {
     )
     .await;
     assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    db.finish().await;
+}
+
+#[tokio::test]
+async fn the_owner_picks_the_monday_the_season_starts() {
+    let db = database().await;
+    seed_catalog(&db.pool).await;
+    let app = db.app();
+    let owner = signed_up(&db, &app, "dono@exemplo.com", Role::Player).await;
+    let league = create(&app, &owner, "base", SEEDED_LEAGUE).await;
+    let path = format!("/v1/leagues/{}/preparation", league.id);
+
+    let today = Utc::now().with_timezone(&GAME_TIME_ZONE).date_naive();
+    let reply = send(&app, Method::GET, &path, Some(&owner), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let options: Vec<NaiveDate> = reply.body["season_start_options"]
+        .as_array()
+        .expect("options")
+        .iter()
+        .map(date)
+        .collect();
+    assert_eq!(options.len(), 4);
+    let first = *options.first().expect("an option");
+    assert!((7..14).contains(&(first - today).num_days()));
+    for (index, option) in options.iter().enumerate() {
+        assert_eq!(option.weekday(), Weekday::Mon);
+        let weeks = u64::try_from(index).expect("small index") * 7;
+        assert_eq!(first.checked_add_days(Days::new(weeks)), Some(*option));
+    }
+
+    let tuesday = first.succ_opt().expect("a day later");
+    let too_soon = first.checked_sub_days(Days::new(7)).expect("a week before");
+    let too_late = first
+        .checked_add_days(Days::new(28))
+        .expect("four weeks later");
+    for value in [
+        tuesday.to_string(),
+        too_soon.to_string(),
+        too_late.to_string(),
+        "16/11/2026".to_owned(),
+    ] {
+        let refused = start_on(&app, &owner, &league, json!({"season_starts_on": value})).await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
+        assert_eq!(refused.body["code"], "invalid_season_start");
+    }
+
+    let third = *options.get(2).expect("a third option");
+    let started = start_on(
+        &app,
+        &owner,
+        &league,
+        json!({"season_starts_on": third.to_string()}),
+    )
+    .await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.body);
+    assert_eq!(date(&started.body["season_starts_on"]), third);
+
+    let closed = send(&app, Method::GET, &path, Some(&owner), None).await;
+    assert_eq!(closed.status, StatusCode::CONFLICT);
+    assert_eq!(closed.body["code"], "league_not_in_setup");
+    db.finish().await;
+}
+
+#[tokio::test]
+async fn the_fixtures_are_drawn_and_saved_with_their_dates() {
+    let db = database().await;
+    seed_catalog(&db.pool).await;
+    let app = db.app();
+    let owner = signed_up(&db, &app, "dono@exemplo.com", Role::Player).await;
+    let outsider = signed_up(&db, &app, "fora@exemplo.com", Role::Player).await;
+    let league = create(&app, &owner, "base", SEEDED_LEAGUE).await;
+
+    let empty = schedule(&app, &owner, &league, "").await;
+    assert_eq!(empty.status, StatusCode::OK, "{}", empty.body);
+    assert_eq!(empty.body["season"], Value::Null);
+    assert_eq!(empty.body["matches"], json!([]));
+
+    let started = start(&app, &owner, &league).await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.body);
+    let starts_on = date(&started.body["season_starts_on"]);
+
+    let all = schedule(&app, &owner, &league, "").await;
+    assert_eq!(
+        all.body["season"],
+        json!({"number": 1, "starts_on": starts_on.to_string()})
+    );
+    let matches = all.body["matches"].as_array().expect("matches");
+    assert_eq!(matches.len(), 767);
+    let (cup, league_matches): (Vec<&Value>, Vec<&Value>) = matches
+        .iter()
+        .partition(|game| game["competition"] == "cup");
+    assert_eq!(league_matches.len(), 760);
+    assert!(
+        cup.iter()
+            .all(|game| game["home"].is_null() && game["away"].is_null() && game["division"] == 1)
+    );
+    let cup_days: Vec<(i64, i64)> = cup
+        .iter()
+        .map(|game| {
+            (
+                game["round"].as_i64().expect("round"),
+                (local(&game["kickoff_at"]).date_naive() - starts_on).num_days(),
+            )
+        })
+        .collect();
+    let mut expected = vec![(1, 34); 4];
+    expected.extend([(2, 41), (2, 41), (3, 48)]);
+    assert_eq!(cup_days, expected);
+
+    let mut league_days: Vec<i64> = league_matches
+        .iter()
+        .map(|game| {
+            let kickoff = local(&game["kickoff_at"]);
+            assert_eq!((kickoff.hour(), kickoff.minute()), (20, 0));
+            assert_ne!(kickoff.weekday(), Weekday::Sun);
+            (kickoff.date_naive() - starts_on).num_days()
+        })
+        .collect();
+    league_days.dedup();
+    assert_eq!(league_days.len(), 38);
+    assert_eq!(league_days.first(), Some(&0));
+    assert_eq!(league_days.last(), Some(&47));
+    for rest in [9, 16, 23, 30] {
+        assert!(!league_days.contains(&rest), "day {rest}");
+    }
+
+    let second = schedule(&app, &owner, &league, "?division=2").await;
+    assert_eq!(second.body["matches"].as_array().map(Vec::len), Some(380));
+    let club = club_id(&app, &owner, &league, "B 05").await;
+    let own = schedule(&app, &owner, &league, &format!("?club_id={club}")).await;
+    let own_matches = own.body["matches"].as_array().expect("matches");
+    assert_eq!(own_matches.len(), 38);
+    assert_eq!(
+        own_matches
+            .iter()
+            .filter(|game| game["home"]["id"] == club.as_str())
+            .count(),
+        19
+    );
+    for (query, code) in [
+        ("?division=3", "invalid_division"),
+        ("?club_id=abc", "invalid_club"),
+    ] {
+        let reply = schedule(&app, &owner, &league, query).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.body["code"], code);
+    }
+    assert_eq!(
+        schedule(&app, &outsider, &league, "").await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let draws: Vec<(i16, Vec<i16>)> = sqlx::query_as(
+        "SELECT division, array_agg(draw_rank ORDER BY draw_rank) FROM season_clubs GROUP BY division ORDER BY division",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .expect("tiebreak draw");
+    let ranks: Vec<i16> = (1..=20).collect();
+    assert_eq!(draws, vec![(1, ranks.clone()), (2, ranks)]);
     db.finish().await;
 }

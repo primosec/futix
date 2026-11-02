@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO matches (league_id, season_id, competition, division, round, slot, kickoff_at)\n        SELECT $1, $2, $3, 1, round, slot, kickoff_at\n        FROM UNNEST($4::int2[], $5::int2[], $6::timestamptz[]) AS input (round, slot, kickoff_at)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int2Array",
+        "Int2Array",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "693aeb905d5f26e885dd2bbdde5c8ddd24d181f4193b2d6653a3bd6aba663cc1"
+}

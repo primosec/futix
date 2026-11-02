@@ -52,8 +52,10 @@ A API sobe em `http://127.0.0.1:8080`:
 | `GET /v1/catalog/leagues/{league}/teams` | Times de uma liga da base, do mais forte para o mais fraco |
 | `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga (nome, modo `real` ou `base` e liga de origem) com Série A e Série B de 20 clubes e devolve o código |
 | `POST /v1/leagues/join` | Entra numa liga pelo código |
-| `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o início da preparação e a data da estreia |
-| `POST /v1/leagues/{id}/preparation` | O criador encerra a montagem e inicia a preparação (as duas divisões precisam ter 20 clubes). Os clubes sem técnico ficam com 26 jogadores, e a estreia é marcada para a primeira sexta às 20h depois de 7 dias completos |
+| `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o início da preparação e a segunda da estreia |
+| `GET /v1/leagues/{id}/preparation` | As segundas possíveis para a estreia (as 4 primeiras com 7 dias completos de preparação) |
+| `POST /v1/leagues/{id}/preparation` | O criador encerra a montagem e inicia a preparação, com a segunda da estreia (`season_starts_on`, opcional; sem ela, a primeira opção). As duas divisões precisam ter 20 clubes. Os clubes sem técnico ficam com 26 jogadores, e os jogos da temporada são sorteados e guardados com as datas |
+| `GET /v1/leagues/{id}/matches` | Jogos da temporada por data e hora, com filtros `division` e `club_id`; os da copa ficam sem clubes até o fim do turno |
 | `GET /v1/leagues/{id}/clubs` | Clubes da liga, com divisão, técnico, tamanho do elenco e força |
 | `POST /v1/leagues/{id}/clubs` | Completa uma divisão com um time da base (só o criador, na montagem) |
 | `GET /v1/leagues/{id}/clubs/{club_id}`, `PUT` | Um clube; o `PUT` troca o clube por outro time da base (só o criador, na montagem, e só se o clube não tiver técnico) |

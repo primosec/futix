@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.status,\n            l.owner_id,\n            l.preparation_started_at,\n            l.season_starts_at,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS \"first_clubs!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS \"second_clubs!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE l.id = $1 AND m.user_id = $2\n        ",
+  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.status,\n            l.owner_id,\n            l.preparation_started_at,\n            (SELECT s.starts_on FROM seasons s WHERE s.league_id = l.id ORDER BY s.number DESC LIMIT 1) AS season_starts_on,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS \"first_clubs!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS \"second_clubs!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE l.id = $1 AND m.user_id = $2\n        ",
   "describe": {
     "columns": [
       {
@@ -93,14 +93,9 @@
       },
       {
         "ordinal": 8,
-        "name": "season_starts_at",
-        "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "leagues",
-            "name": "season_starts_at"
-          }
-        }
+        "name": "season_starts_on",
+        "type_info": "Date",
+        "origin": "Expression"
       },
       {
         "ordinal": 9,
@@ -136,11 +131,11 @@
       false,
       false,
       true,
-      true,
+      null,
       null,
       null,
       null
     ]
   },
-  "hash": "7010831147f59b7abb90c65449a1d3770a9b6ec432c7c6523d6915008618192d"
+  "hash": "0dc6100952b5359107815fda61aae657fd09281135e7218e382cebf3e2a14a5b"
 }
