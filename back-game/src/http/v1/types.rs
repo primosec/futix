@@ -1,13 +1,16 @@
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::domain::{
-    account::Role,
-    economy::Competition,
-    formation::Formation,
-    league::{ClubMode, LeagueStatus},
-    position::Position,
-    tactic::Tactic,
+use crate::{
+    domain::{
+        account::Role,
+        economy::Competition,
+        formation::Formation,
+        league::{ClubMode, LeagueStatus},
+        position::Position,
+        tactic::Tactic,
+    },
+    services::finances::EntryKind,
 };
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -177,6 +180,27 @@ impl From<Tactic> for TacticCode {
             Tactic::PosseDeBola => Self::PosseDeBola,
             Tactic::PressaoAlta => Self::PressaoAlta,
             Tactic::AtaqueTotal => Self::AtaqueTotal,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = LedgerEntryKind)]
+pub(super) enum EntryKindName {
+    FixedBudget,
+    Tickets,
+    Sponsorship,
+    Expenses,
+}
+
+impl From<EntryKind> for EntryKindName {
+    fn from(kind: EntryKind) -> Self {
+        match kind {
+            EntryKind::FixedBudget => Self::FixedBudget,
+            EntryKind::Tickets => Self::Tickets,
+            EntryKind::Sponsorship => Self::Sponsorship,
+            EntryKind::Expenses => Self::Expenses,
         }
     }
 }

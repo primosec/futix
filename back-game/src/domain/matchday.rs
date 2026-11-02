@@ -2,6 +2,7 @@ use rand::{Rng, RngExt};
 
 use super::{
     condition::Condition,
+    economy::Outcome,
     engine::{self, MatchReport, Side},
     formation::Formation,
     player::PlayerId,
@@ -114,6 +115,15 @@ pub enum MatchdayError {
     UnknownClub(usize),
     #[error(transparent)]
     Lineup(#[from] LineupError),
+}
+
+#[must_use]
+pub fn outcome(report: &MatchReport, side: Side) -> Outcome {
+    match report.winner() {
+        Some(winner) if winner == side => Outcome::Win,
+        Some(_) => Outcome::Loss,
+        None => Outcome::Draw,
+    }
 }
 
 pub fn ai_tactic(rng: &mut impl Rng) -> Tactic {

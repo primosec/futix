@@ -27,6 +27,8 @@ pub enum DataError {
     UnknownPosition(String),
     #[error("unknown stored competition {0:?}")]
     UnknownCompetition(String),
+    #[error("unknown stored ledger entry {0:?}")]
+    UnknownEntryKind(String),
     #[error(transparent)]
     Player(#[from] PlayerError),
     #[error(transparent)]

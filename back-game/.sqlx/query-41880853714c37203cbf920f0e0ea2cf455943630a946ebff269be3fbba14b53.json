@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT away_club_id AS \"club_id!\", count(*) AS \"matches!\"\n        FROM matches\n        WHERE season_id = $1 AND played_at IS NOT NULL AND kickoff_at BETWEEN $2 AND $3\n        GROUP BY away_club_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "club_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "matches!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "41880853714c37203cbf920f0e0ea2cf455943630a946ebff269be3fbba14b53"
+}

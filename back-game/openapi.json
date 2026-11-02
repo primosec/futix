@@ -996,6 +996,83 @@
         ]
       }
     },
+    "/v1/leagues/{id}/clubs/{club_id}/finances": {
+      "get": {
+        "tags": [
+          "finances"
+        ],
+        "operationId": "get_finances",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "club_id",
+            "in": "path",
+            "description": "Club id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The club cofre: balance in whole reais (it may be negative), totals of the current season by kind and its ledger, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only the coach of the club",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/leagues/{id}/clubs/{club_id}/lineup": {
       "get": {
         "tags": [
@@ -1834,6 +1911,57 @@
           }
         }
       },
+      "EntryResponse": {
+        "type": "object",
+        "required": [
+          "kind",
+          "amount",
+          "created_at"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LedgerEntryKind"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "match_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FinancesResponse": {
+        "type": "object",
+        "required": [
+          "balance",
+          "season_totals",
+          "entries"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "season_totals": {
+            "$ref": "#/components/schemas/TotalsResponse"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryResponse"
+            }
+          }
+        }
+      },
       "Formation": {
         "type": "string",
         "enum": [
@@ -1994,6 +2122,15 @@
           "setup",
           "preparation",
           "season"
+        ]
+      },
+      "LedgerEntryKind": {
+        "type": "string",
+        "enum": [
+          "fixed_budget",
+          "tickets",
+          "sponsorship",
+          "expenses"
         ]
       },
       "LineupRequest": {
@@ -2714,6 +2851,33 @@
           }
         }
       },
+      "TotalsResponse": {
+        "type": "object",
+        "required": [
+          "fixed_budget",
+          "tickets",
+          "sponsorship",
+          "expenses"
+        ],
+        "properties": {
+          "fixed_budget": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sponsorship": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenses": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "UserResponse": {
         "type": "object",
         "required": [
@@ -2779,6 +2943,10 @@
     {
       "name": "players",
       "description": "Squads and releases"
+    },
+    {
+      "name": "finances",
+      "description": "Club cofre and ledger"
     },
     {
       "name": "lineups",

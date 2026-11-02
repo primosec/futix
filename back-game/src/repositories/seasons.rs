@@ -499,3 +499,86 @@ pub async fn fill_cup_ties(
     .await?;
     Ok(result.rows_affected())
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FinalStanding {
+    pub club_id: Uuid,
+    pub position: i16,
+    pub league_prize: i64,
+    pub cup_prize: i64,
+}
+
+pub async fn record_budgets(
+    connection: &mut PgConnection,
+    season_id: Uuid,
+    budgets: &[(Uuid, i64)],
+) -> Result<u64, sqlx::Error> {
+    let clubs: Vec<Uuid> = budgets.iter().map(|(club, _)| *club).collect();
+    let amounts: Vec<i64> = budgets.iter().map(|(_, amount)| *amount).collect();
+    let result = sqlx::query!(
+        r#"
+        UPDATE season_clubs sc SET fixed_budget = b.amount
+        FROM UNNEST($2::uuid[], $3::int8[]) AS b (club_id, amount)
+        WHERE sc.season_id = $1 AND sc.club_id = b.club_id
+        "#,
+        season_id,
+        &clubs,
+        &amounts,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn record_final(
+    connection: &mut PgConnection,
+    season_id: Uuid,
+    standings: &[FinalStanding],
+) -> Result<u64, sqlx::Error> {
+    let clubs: Vec<Uuid> = standings.iter().map(|row| row.club_id).collect();
+    let positions: Vec<i16> = standings.iter().map(|row| row.position).collect();
+    let league: Vec<i64> = standings.iter().map(|row| row.league_prize).collect();
+    let cup: Vec<i64> = standings.iter().map(|row| row.cup_prize).collect();
+    let result = sqlx::query!(
+        r#"
+        UPDATE season_clubs sc
+        SET final_position = f.position, league_prize = f.league_prize, cup_prize = f.cup_prize
+        FROM UNNEST($2::uuid[], $3::int2[], $4::int8[], $5::int8[])
+            AS f (club_id, position, league_prize, cup_prize)
+        WHERE sc.season_id = $1 AND sc.club_id = f.club_id
+        "#,
+        season_id,
+        &clubs,
+        &positions,
+        &league,
+        &cup,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn away_matches(
+    connection: &mut PgConnection,
+    season_id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<Vec<(Uuid, i64)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT away_club_id AS "club_id!", count(*) AS "matches!"
+        FROM matches
+        WHERE season_id = $1 AND played_at IS NOT NULL AND kickoff_at BETWEEN $2 AND $3
+        GROUP BY away_club_id
+        "#,
+        season_id,
+        from,
+        to,
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.club_id, row.matches))
+        .collect())
+}

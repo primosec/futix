@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod catalog;
 pub mod clubs;
 pub mod convert;
+pub mod finances;
 pub mod leagues;
 pub mod lineups;
 pub mod matchdays;

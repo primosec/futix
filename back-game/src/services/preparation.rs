@@ -13,13 +13,16 @@ use super::{
 };
 use crate::{
     domain::{
+        economy,
         league::LeagueStatus,
+        player::Player,
         roster::{MAX_SQUAD, Roster, RosterPlayer},
         schedule,
         setup::{DIVISION_CLUBS, LEAGUE_ROUNDS},
     },
     repositories::{
         leagues as league_rows,
+        ledger::{self, FIXED_BUDGET, NewEntry},
         seasons::{self, NewCupSlot, NewFixture, SeasonClub},
         world::{self, ClubLock, PlayerRow},
     },
@@ -101,6 +104,20 @@ pub async fn start(
     seasons::insert_clubs(&mut transaction, league_id, season_id, &plan.clubs).await?;
     seasons::insert_fixtures(&mut transaction, league_id, season_id, &plan.fixtures).await?;
     seasons::insert_cup_slots(&mut transaction, league_id, season_id, &plan.cup).await?;
+    let club_ids: Vec<Uuid> = clubs.iter().map(|club| club.id).collect();
+    let everyone = world::club_players(&mut *transaction, league_id, &club_ids).await?;
+    let budgets = fixed_budgets(&clubs, &everyone)?;
+    seasons::record_budgets(&mut transaction, season_id, &budgets).await?;
+    let entries: Vec<NewEntry> = budgets
+        .iter()
+        .map(|(club_id, amount)| NewEntry {
+            club_id: *club_id,
+            kind: FIXED_BUDGET,
+            amount: *amount,
+            match_id: None,
+        })
+        .collect();
+    ledger::post(&mut transaction, league_id, season_id, &entries).await?;
     transaction.commit().await?;
     tracing::info!(
         %league_id,
@@ -125,6 +142,35 @@ pub(super) fn cut_to_squad_limit(rows: &[PlayerRow]) -> Result<Vec<Uuid>, DataEr
         .flat_map(|players| Roster::new(players).trim_to(MAX_SQUAD, None))
         .map(|player| player.squad.id.as_uuid())
         .collect())
+}
+
+fn fixed_budgets(clubs: &[ClubLock], rows: &[PlayerRow]) -> Result<Vec<(Uuid, i64)>, LeaguesError> {
+    let mut players: BTreeMap<Uuid, Vec<Player>> = BTreeMap::new();
+    for row in rows {
+        players
+            .entry(row.club_id)
+            .or_default()
+            .push(convert::roster_player(row)?.squad.player);
+    }
+    let mut budgets = Vec::with_capacity(clubs.len());
+    for division in [FIRST_DIVISION, SECOND_DIVISION] {
+        let members: Vec<Uuid> = clubs
+            .iter()
+            .filter(|club| club.division == division)
+            .map(|club| club.id)
+            .collect();
+        let strengths: Vec<u32> = members
+            .iter()
+            .map(|club| squads::strength(players.get(club).into_iter().flatten()))
+            .collect();
+        budgets.extend(
+            members
+                .into_iter()
+                .zip(economy::fixed_budgets(&strengths))
+                .map(|(club, budget)| (club, budget.reais())),
+        );
+    }
+    Ok(budgets)
 }
 
 fn plan_season(

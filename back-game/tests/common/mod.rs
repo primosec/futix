@@ -78,7 +78,7 @@ pub async fn database() -> TestDb {
         .expect("the test database is registered");
 
     let pool = PgPoolOptions::new()
-        .max_connections(5)
+        .max_connections(3)
         .connect_with(options.database(&name))
         .await
         .expect("the new test database accepts connections");

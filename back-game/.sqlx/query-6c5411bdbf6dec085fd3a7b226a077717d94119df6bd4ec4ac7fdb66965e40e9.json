@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE season_clubs sc\n        SET final_position = f.position, league_prize = f.league_prize, cup_prize = f.cup_prize\n        FROM UNNEST($2::uuid[], $3::int2[], $4::int8[], $5::int8[])\n            AS f (club_id, position, league_prize, cup_prize)\n        WHERE sc.season_id = $1 AND sc.club_id = f.club_id\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int2Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6c5411bdbf6dec085fd3a7b226a077717d94119df6bd4ec4ac7fdb66965e40e9"
+}
