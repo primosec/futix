@@ -303,6 +303,7 @@ fn income_entries(matches: &[DayMatch], played: &[PlayedMatch]) -> Vec<NewEntry>
                     amount: money.reais(),
                     match_id: Some(game.id),
                     lot_id: None,
+                    offer_id: None,
                 });
             }
         }
@@ -336,6 +337,7 @@ async fn weekly_expenses(
                 amount: -economy::weekly_expenses(matches).reais(),
                 match_id: None,
                 lot_id: None,
+                offer_id: None,
             })
         })
         .collect()

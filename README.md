@@ -63,10 +63,15 @@ A API sobe em `http://127.0.0.1:8080`:
 | `POST /v1/leagues/{id}/clubs/{club_id}/claim` | O técnico assume um clube livre (um por técnico) |
 | `GET /v1/leagues/{id}/clubs/{club_id}/players` | Elenco do clube por posição: overall, os 7 atributos, condição, lesão e revelação |
 | `GET /v1/leagues/{id}/clubs/{club_id}/lineup`, `PUT` | Escalação do clube (formação, tática, 11 titulares na ordem da formação, banco e limite de cansaço). Só o técnico vê, a não ser na preparação, e sem escalação salva vem a sugestão da IA. O `PUT` salva (só o técnico, fora da montagem) e fica travado das 19h até o jogo do dia ser jogado |
-| `GET /v1/leagues/{id}/clubs/{club_id}/finances` | Cofre do clube (só o técnico): saldo, dinheiro preso em lances, disponível, totais da temporada por tipo e o extrato (verba fixa, ingressos, patrocínio, despesas e compras) |
-| `GET /v1/leagues/{id}/auction` | Leilão do dia: lotes abertos (jogador, origem, lance inicial, mínimo, líder) e os fechados nas últimas 24 horas |
+| `GET /v1/leagues/{id}/clubs/{club_id}/finances` | Cofre do clube (só o técnico): saldo, dinheiro preso em lances e ofertas, disponível, totais da temporada por tipo e o extrato (verba fixa, ingressos, patrocínio, despesas, compras e vendas) |
+| `GET /v1/leagues/{id}/auction` | Leilão do dia: lotes abertos (jogador, origem, lance inicial, mínimo, líder e, se foi posto à venda, o vendedor) e os fechados nas últimas 24 horas |
 | `POST /v1/leagues/{id}/auction/lots/{lot_id}/bids` | Lance do técnico (`amount`); o dinheiro fica preso enquanto ele está na frente, e a IA responde na hora até o teto dela |
-| `POST /v1/leagues/{id}/clubs/{club_id}/release` | O técnico dispensa jogadores na preparação e na temporada (mínimo de 15 e proteção de elenco); quem sai fica sem clube e vai para a fila do leilão |
+| `POST /v1/leagues/{id}/clubs/{club_id}/players/{player_id}/sale` | O técnico põe o jogador à venda (`asking_price` opcional): lote de 24 horas pela curva nacional ou pelo preço pedido, se maior; sem lance, ele fica no clube |
+| `POST /v1/leagues/{id}/clubs/{club_id}/release` | O técnico dispensa jogadores na preparação e na temporada (mínimo de 15 e proteção de elenco); quem sai fica sem clube e vai para a fila do leilão. Jogador à venda não pode ser dispensado |
+| `GET /v1/leagues/{id}/offers` | Ofertas diretas feitas e recebidas pelo clube do técnico: as pendentes e as decididas nas últimas 24 horas |
+| `POST /v1/leagues/{id}/offers` | Oferta por um jogador de outro clube (`player_id`, `amount`); o valor e uma vaga ficam presos por até 24 horas, e um clube da IA responde na hora |
+| `POST /v1/leagues/{id}/offers/{offer_id}/accept`, `/reject` | O técnico do clube vendedor aceita (o jogador e o dinheiro mudam na hora) ou recusa |
+| `POST /v1/leagues/{id}/offers/{offer_id}/cancel` | O comprador retira a oferta pendente |
 
 Erros em `application/problem+json`, com um `code` estável (ex.: `invalid_invite`, `email_taken`, `league_full`, `unsupported_league`) e o `request_id` da requisição. A sessão fica no cookie `__Host-sid` (HttpOnly, Secure, SameSite=Lax).
 
@@ -97,7 +102,8 @@ O comando mostra o código do convite uma vez (no banco fica só o hash). Ele va
 ## Agendador
 
 O servidor roda junto um agendador que acorda a cada 30 segundos e, no horário de Brasília:
-- à meia-noite, fecha os lotes do leilão do dia anterior (o vencedor leva o jogador e paga) e abre os lotes do dia, da preparação até 1 semana antes do fim da temporada;
+- à meia-noite, fecha os lotes do leilão do dia anterior (o vencedor leva o jogador e paga) e abre os lotes do dia, da preparação até 1 semana antes do fim da temporada; na segunda, cada clube da IA põe à venda o melhor jogador fora dos 18 que esteja há 10 jogos parado;
+- a cada tick, fecha os lotes de jogadores postos à venda que completaram 24 horas (o vendedor recebe) e expira as ofertas diretas sem resposta;
 - à meia-noite da segunda da estreia, coloca a liga na temporada e corta para 26 os elencos que passaram do limite;
 - às 20h de cada dia, joga os jogos do dia com a escalação do técnico (ou a da IA, para clubes sem técnico e técnicos há mais de 3 dias sem entrar), atualiza cansaço, lesões e evolução dos jogadores e deixa descansar quem não jogou;
 - em cada jogo, credita o ingresso (80% mandante, 20% visitante) e o patrocínio com o bônus pelo resultado, com 20% a mais na copa; no domingo, cobra as despesas da semana; no último dia, guarda a posição final e os prêmios da liga e da copa para a temporada seguinte;

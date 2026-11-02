@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Datelike, Days, Duration, Utc};
+use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, Utc};
 use rand::{RngExt, rngs::ChaCha8Rng, seq::SliceRandom};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -17,23 +17,23 @@ use crate::{
         calendar::Weekday,
         economy::Money,
         market::{
-            AUCTION_CLOSED_FINAL_DAYS, AiBidder, Band, Bid, Capacity, Lot, Origin, Wallet,
-            ai_bidding, ai_spending_limit, ai_valuation, daily_lots, minimum_increment,
-            starting_bid,
+            AI_SALE_IDLE_MATCHES, AUCTION_CLOSED_FINAL_DAYS, AiBidder, Band, Bid, Capacity, Lot,
+            Origin, SALE_HOURS, Wallet, ai_bidding, ai_spending_limit, ai_valuation, daily_lots,
+            minimum_increment, starting_bid,
         },
         matchday::{ABSENT_AFTER_DAYS, AI_FORMATION},
-        player::Player,
+        player::{Player, PlayerId},
         progression::Progress,
         roster::{MAX_SQUAD, Role, Roster, RosterPlayer},
         schedule, setup,
     },
     repositories::{
         auction::{
-            self, ActiveLeague, ClubState, DOMESTIC, FOREIGN, LotPlayer, LotRow, NewLot, PlacedBid,
-            SOLD, UNSOLD,
+            self, ActiveLeague, ClubState, DOMESTIC, DueLot, FOREIGN, LotPlayer, LotRow, NewLot,
+            PlacedBid, SOLD, UNSOLD,
         },
-        ledger::{self, NewEntry, PURCHASE},
-        world,
+        ledger::{self, NewEntry, PURCHASE, SALE},
+        offers, world,
     },
 };
 
@@ -43,28 +43,47 @@ const SECOND_DIVISION: i16 = 2;
 pub struct AuctionTick {
     pub lots_opened: usize,
     pub lots_closed: usize,
+    pub offers_expired: usize,
 }
 
 impl AuctionTick {
     #[must_use]
     pub const fn is_idle(&self) -> bool {
-        self.lots_opened == 0 && self.lots_closed == 0
+        self.lots_opened == 0 && self.lots_closed == 0 && self.offers_expired == 0
     }
 }
 
-struct Bidding {
-    states: Vec<ClubState>,
-    rosters: BTreeMap<Uuid, Roster>,
+pub(super) struct Bidding {
+    pub(super) states: Vec<ClubState>,
+    pub(super) rosters: BTreeMap<Uuid, Roster>,
     now: DateTime<Utc>,
+}
+
+struct OpenLot {
+    id: Uuid,
+    lot: Lot<Uuid>,
+    player: Player,
+    base: bool,
+    seller_division: Option<i16>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LotView {
+    pub row: LotRow,
+    pub player: Player,
+    pub minimum_bid: i64,
 }
 
 pub async fn run_due(pool: &PgPool, now: DateTime<Utc>) -> Result<AuctionTick, LeaguesError> {
     let mut tick = AuctionTick::default();
     for league in auction::active_leagues(pool).await? {
         match close_due(pool, league.id, now).await {
-            Ok(closed) => tick.lots_closed += closed,
+            Ok((lots, expired)) => {
+                tick.lots_closed += lots;
+                tick.offers_expired += expired;
+            }
             Err(error) => {
-                tracing::error!(league_id = %league.id, error = ?error, "closing lots failed");
+                tracing::error!(league_id = %league.id, error = ?error, "closing the market failed");
             }
         }
         match open_day(pool, &league, now).await {
@@ -77,40 +96,88 @@ pub async fn run_due(pool: &PgPool, now: DateTime<Utc>) -> Result<AuctionTick, L
     Ok(tick)
 }
 
+pub(super) fn market_open(league: &ActiveLeague, now: DateTime<Utc>) -> bool {
+    window(league).is_some_and(|(first, last)| {
+        let today = schedule::local_date(now);
+        first <= today && today <= last
+    })
+}
+
+fn window(league: &ActiveLeague) -> Option<(NaiveDate, NaiveDate)> {
+    let first = schedule::local_date(league.preparation_started_at);
+    let days = season_days().checked_sub(AUCTION_CLOSED_FINAL_DAYS + 1)?;
+    let last = league
+        .starts_on
+        .checked_add_days(Days::new(u64::try_from(days).ok()?))?;
+    Some((first, last))
+}
+
 async fn close_due(
     pool: &PgPool,
     league_id: Uuid,
     now: DateTime<Utc>,
-) -> Result<usize, LeaguesError> {
+) -> Result<(usize, usize), LeaguesError> {
     let mut transaction = pool.begin().await?;
     auction::lock_league(&mut transaction, league_id).await?;
     let due = auction::due_lots(&mut transaction, league_id, now).await?;
-    for (lot_id, season_id, player_id, leader, amount) in &due {
-        if let (Some(club_id), Some(amount)) = (leader, amount) {
-            auction::sign(&mut transaction, league_id, *player_id, *club_id).await?;
-            ledger::post(
-                &mut transaction,
-                league_id,
-                *season_id,
-                &[NewEntry {
-                    club_id: *club_id,
-                    kind: PURCHASE,
-                    amount: -amount,
-                    match_id: None,
-                    lot_id: Some(*lot_id),
-                }],
-            )
-            .await?;
-            auction::close_lot(&mut transaction, *lot_id, SOLD, now).await?;
-        } else {
-            auction::close_lot(&mut transaction, *lot_id, UNSOLD, now).await?;
-        }
+    for lot in &due {
+        settle(&mut transaction, league_id, lot, now).await?;
     }
+    let expired = offers::expire_due(&mut transaction, league_id, now).await?;
     transaction.commit().await?;
-    if !due.is_empty() {
-        tracing::info!(%league_id, lots = due.len(), "auction lots closed");
+    if !due.is_empty() || expired > 0 {
+        tracing::info!(%league_id, lots = due.len(), offers = expired, "market closed what was due");
     }
-    Ok(due.len())
+    Ok((
+        due.len(),
+        usize::try_from(expired).map_err(|_| LeaguesError::Schedule)?,
+    ))
+}
+
+async fn settle(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    lot: &DueLot,
+    now: DateTime<Utc>,
+) -> Result<(), LeaguesError> {
+    let (Some(buyer), Some(amount)) = (lot.leader_club_id, lot.leader_amount) else {
+        auction::close_lot(connection, lot.id, UNSOLD, now).await?;
+        return Ok(());
+    };
+    if !auction::transfer(
+        connection,
+        league_id,
+        lot.player_id,
+        lot.seller_club_id,
+        buyer,
+    )
+    .await?
+    {
+        tracing::warn!(%league_id, lot_id = %lot.id, "the player left the seller before the lot closed");
+        auction::close_lot(connection, lot.id, UNSOLD, now).await?;
+        return Ok(());
+    }
+    let mut entries = vec![NewEntry {
+        club_id: buyer,
+        kind: PURCHASE,
+        amount: -amount,
+        match_id: None,
+        lot_id: Some(lot.id),
+        offer_id: None,
+    }];
+    if let Some(seller) = lot.seller_club_id {
+        entries.push(NewEntry {
+            club_id: seller,
+            kind: SALE,
+            amount,
+            match_id: None,
+            lot_id: Some(lot.id),
+            offer_id: None,
+        });
+    }
+    ledger::post(connection, league_id, lot.season_id, &entries).await?;
+    auction::close_lot(connection, lot.id, SOLD, now).await?;
+    Ok(())
 }
 
 async fn open_day(
@@ -118,17 +185,10 @@ async fn open_day(
     league: &ActiveLeague,
     now: DateTime<Utc>,
 ) -> Result<usize, LeaguesError> {
-    let today = schedule::local_date(now);
-    let first = schedule::local_date(league.preparation_started_at);
-    let auction_days = season_days().saturating_sub(AUCTION_CLOSED_FINAL_DAYS);
-    let last = u64::try_from(auction_days)
-        .ok()
-        .and_then(|days| days.checked_sub(1))
-        .and_then(|days| league.starts_on.checked_add_days(Days::new(days)))
-        .ok_or(LeaguesError::Schedule)?;
-    if today < first || today > last {
+    if !market_open(league, now) {
         return Ok(0);
     }
+    let today = schedule::local_date(now);
     let closes_at = today
         .succ_opt()
         .and_then(schedule::day_start)
@@ -168,6 +228,7 @@ async fn open_day(
         let lot = NewLot {
             season_id: league.season_id,
             player_id,
+            seller_club_id: None,
             origin: match origin {
                 Origin::Domestic => DOMESTIC,
                 Origin::Foreign => FOREIGN,
@@ -177,31 +238,121 @@ async fn open_day(
             opens_at: now,
             closes_at,
         };
-        let lot_id = auction::insert_lot(&mut transaction, league.id, &lot).await?;
-        let state = Lot::restore(
-            Money::new(lot.starting_bid),
-            Money::new(lot.increment),
-            None,
-            None,
-        );
-        ai_round(
-            &mut transaction,
-            league.id,
-            lot_id,
-            state,
-            &player,
+        let id = auction::insert_lot(&mut transaction, league.id, &lot).await?;
+        let open = OpenLot {
+            id,
+            lot: Lot::restore(
+                Money::new(lot.starting_bid),
+                Money::new(lot.increment),
+                None,
+                None,
+            ),
+            player,
             base,
-            &mut bidding,
-            &mut rng,
-        )
-        .await?;
+            seller_division: None,
+        };
+        ai_round(&mut transaction, league.id, open, &mut bidding, &mut rng).await?;
         opened += 1;
+    }
+    if weekday(today) == Weekday::Monday {
+        opened += sell_idle_players(&mut transaction, league, &mut bidding, &mut rng).await?;
     }
     let count = i16::try_from(opened).map_err(|_| LeaguesError::Schedule)?;
     auction::mark_day(&mut transaction, league.season_id, today, count).await?;
     transaction.commit().await?;
     tracing::info!(league_id = %league.id, %today, lots = opened, "auction day opened");
     Ok(opened)
+}
+
+async fn sell_idle_players(
+    connection: &mut PgConnection,
+    league: &ActiveLeague,
+    bidding: &mut Bidding,
+    rng: &mut ChaCha8Rng,
+) -> Result<usize, LeaguesError> {
+    let sellers: Vec<(Uuid, i16, Option<RosterPlayer>)> = bidding
+        .states
+        .iter()
+        .filter(|state| ai_managed(state, bidding.now))
+        .map(|state| {
+            let candidate = bidding.rosters.get(&state.id).and_then(|roster| {
+                roster
+                    .sale_candidate(AI_SALE_IDLE_MATCHES)
+                    .and_then(|index| roster.players().get(index).cloned())
+            });
+            (state.id, state.division, candidate)
+        })
+        .collect();
+    let mut listed = 0;
+    for (seller, division, candidate) in sellers {
+        let Some(player) = candidate else {
+            continue;
+        };
+        let player_id = player.squad.id.as_uuid();
+        if auction::in_open_lot(&mut *connection, player_id).await? {
+            continue;
+        }
+        list(
+            connection,
+            league,
+            player_id,
+            player.squad.player,
+            (seller, division),
+            Money::ZERO,
+            bidding,
+            rng,
+        )
+        .await?;
+        listed += 1;
+    }
+    Ok(listed)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a listing needs the lot, the seller and the league market together"
+)]
+async fn list(
+    connection: &mut PgConnection,
+    league: &ActiveLeague,
+    player_id: Uuid,
+    player: Player,
+    (seller, seller_division): (Uuid, i16),
+    asking: Money,
+    bidding: &mut Bidding,
+    rng: &mut ChaCha8Rng,
+) -> Result<Uuid, LeaguesError> {
+    let lot = Lot::for_sale(player.overall(), seller, asking);
+    let new = NewLot {
+        season_id: league.season_id,
+        player_id,
+        seller_club_id: Some(seller),
+        origin: DOMESTIC,
+        starting_bid: lot.starting_bid().reais(),
+        increment: minimum_increment(player.overall()).reais(),
+        opens_at: bidding.now,
+        closes_at: bidding.now + Duration::hours(SALE_HOURS),
+    };
+    let id = auction::insert_lot(connection, league.id, &new).await?;
+    let base = player_is_base(connection, player_id).await?;
+    let open = OpenLot {
+        id,
+        lot,
+        player,
+        base,
+        seller_division: Some(seller_division),
+    };
+    ai_round(connection, league.id, open, bidding, rng).await?;
+    Ok(id)
+}
+
+async fn player_is_base(
+    connection: &mut PgConnection,
+    player_id: Uuid,
+) -> Result<bool, LeaguesError> {
+    Ok(offers::player_owner(connection, player_id)
+        .await?
+        .is_some_and(|owner| owner.base))
 }
 
 async fn draw(
@@ -275,7 +426,7 @@ async fn draw(
     Ok(Some((player_id, player, origin, false)))
 }
 
-async fn load_bidding(
+pub(super) async fn load_bidding(
     connection: &mut PgConnection,
     league_id: Uuid,
     now: DateTime<Utc>,
@@ -303,40 +454,37 @@ async fn load_bidding(
     })
 }
 
-fn ai_managed(state: &ClubState, now: DateTime<Utc>) -> bool {
+pub(super) fn ai_managed(state: &ClubState, now: DateTime<Utc>) -> bool {
     state.coach_id.is_none()
         || state
             .coach_seen_at
             .is_none_or(|seen| now - seen > Duration::days(ABSENT_AFTER_DAYS))
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one bidding round needs the lot, the player and the league state together"
-)]
+pub(super) const fn may_buy(buyer_division: i16, base: bool, seller_division: Option<i16>) -> bool {
+    buyer_division != SECOND_DIVISION || base || matches!(seller_division, Some(SECOND_DIVISION))
+}
+
 async fn ai_round(
     connection: &mut PgConnection,
     league_id: Uuid,
-    lot_id: Uuid,
-    mut lot: Lot<Uuid>,
-    player: &Player,
-    base: bool,
+    mut open: OpenLot,
     bidding: &mut Bidding,
     rng: &mut ChaCha8Rng,
 ) -> Result<(), LeaguesError> {
-    let starting = lot.starting_bid();
+    let starting = open.lot.starting_bid();
     let mut bidders: Vec<AiBidder<Uuid>> = bidding
         .states
         .iter()
         .filter(|state| ai_managed(state, bidding.now))
-        .filter(|state| base || state.division != SECOND_DIVISION)
+        .filter(|state| may_buy(state.division, open.base, open.seller_division))
         .filter_map(|state| {
             let roster = bidding.rosters.get(&state.id)?;
             let (role, upgrade) = [Role::Starter, Role::Reserve]
                 .into_iter()
                 .find_map(|role| {
                     roster
-                        .upgrade_for(player, AI_FORMATION, role)
+                        .upgrade_for(&open.player, AI_FORMATION, role)
                         .map(|upgrade| (role, upgrade))
                 })?;
             let wallet = Wallet::holding(Money::new(state.balance), Money::new(state.locked));
@@ -349,8 +497,8 @@ async fn ai_round(
         })
         .collect();
     bidders.shuffle(rng);
-    let previous = lot.leader();
-    let placed = ai_bidding(&mut lot, &bidders);
+    let previous = open.lot.leader();
+    let placed = ai_bidding(&mut open.lot, &bidders);
     if placed.is_empty() {
         return Ok(());
     }
@@ -362,8 +510,8 @@ async fn ai_round(
             by_ai: true,
         })
         .collect();
-    auction::record_bids(connection, league_id, lot_id, &bids).await?;
-    let leader = lot.leader();
+    auction::record_bids(connection, league_id, open.id, &bids).await?;
+    let leader = open.lot.leader();
     move_lead(&mut bidding.states, previous, leader);
     if let Some(leader) = leader {
         make_room(connection, league_id, leader.club, bidding).await?;
@@ -388,17 +536,19 @@ async fn make_room(
         return Ok(());
     };
     let keep = usize::try_from(max - state.leading).map_err(|_| LeaguesError::Schedule)?;
+    let on_sale = auction::on_sale(&mut *connection, league_id, club).await?;
     let released: Vec<Uuid> = roster
         .trim_to(keep, None)
         .iter()
         .map(|player| player.squad.id.as_uuid())
+        .filter(|id| !on_sale.contains(id))
         .collect();
     world::release_players(connection, league_id, &released).await?;
     state.players -= i64::try_from(released.len()).map_err(|_| LeaguesError::Schedule)?;
     Ok(())
 }
 
-fn capacity(state: &ClubState, room_on_demand: bool) -> Capacity {
+pub(super) fn capacity(state: &ClubState, room_on_demand: bool) -> Capacity {
     let max = i64::try_from(MAX_SQUAD).unwrap_or(i64::MAX);
     let mut free = max - state.players - state.leading;
     if room_on_demand && free <= 0 && state.leading == 0 {
@@ -435,7 +585,7 @@ fn lot_player(row: &LotPlayer) -> Result<Player, LeaguesError> {
     )?)
 }
 
-fn weekday(date: chrono::NaiveDate) -> Weekday {
+fn weekday(date: NaiveDate) -> Weekday {
     match date.weekday() {
         chrono::Weekday::Mon => Weekday::Monday,
         chrono::Weekday::Tue => Weekday::Tuesday,
@@ -447,11 +597,30 @@ fn weekday(date: chrono::NaiveDate) -> Weekday {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct LotView {
-    pub row: LotRow,
-    pub player: Player,
-    pub minimum_bid: i64,
+pub(super) async fn sellable(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    club_id: Uuid,
+    player_id: Uuid,
+) -> Result<RosterPlayer, LeaguesError> {
+    let on_sale = auction::on_sale(&mut *connection, league_id, club_id).await?;
+    let squad = world::club_players(&mut *connection, league_id, &[club_id])
+        .await?
+        .iter()
+        .filter(|row| !on_sale.contains(&row.id) || row.id == player_id)
+        .map(convert::roster_player)
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut roster = Roster::new(squad);
+    let leaving = roster
+        .release(&[PlayerId::new(player_id)])
+        .map_err(|error| match error {
+            crate::domain::roster::ReleaseError::NotInSquad(_) => LeaguesError::PlayerNotInClub,
+            other => LeaguesError::Release(other),
+        })?;
+    leaving
+        .into_iter()
+        .next()
+        .ok_or(LeaguesError::PlayerNotInClub)
 }
 
 pub async fn lots(
@@ -466,6 +635,56 @@ pub async fn lots(
         .into_iter()
         .map(view)
         .collect()
+}
+
+#[tracing::instrument(skip(pool, coach, now), fields(coach_id = %coach.id))]
+pub async fn put_on_sale(
+    pool: &PgPool,
+    coach: &CurrentUser,
+    league_id: Uuid,
+    club_id: Uuid,
+    player_id: Uuid,
+    asking: i64,
+    now: DateTime<Utc>,
+) -> Result<LotView, LeaguesError> {
+    leagues::find(pool, coach, league_id).await?;
+    let mut transaction = pool.begin().await?;
+    auction::lock_league(&mut transaction, league_id).await?;
+    let club = world::lock_club(&mut transaction, league_id, club_id)
+        .await?
+        .ok_or(LeaguesError::NotFound)?;
+    if club.coach_id != Some(coach.id) {
+        return Err(LeaguesError::NotCoach);
+    }
+    let league = auction::active_league(&mut *transaction, league_id)
+        .await?
+        .filter(|league| market_open(league, now))
+        .ok_or(LeaguesError::MarketClosed)?;
+    if auction::in_open_lot(&mut *transaction, player_id).await? {
+        return Err(LeaguesError::PlayerOnSale);
+    }
+    let player = sellable(&mut transaction, league_id, club_id, player_id).await?;
+    let mut bidding = load_bidding(&mut transaction, league_id, now).await?;
+    let mut rng = squads::rng()?;
+    let lot_id = list(
+        &mut transaction,
+        &league,
+        player_id,
+        player.squad.player,
+        (club_id, club.division),
+        Money::new(asking),
+        &mut bidding,
+        &mut rng,
+    )
+    .await?;
+    let listed = auction::lots(&mut *transaction, league_id, Some(&[lot_id]), now)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(LeaguesError::NotFound)?;
+    transaction.commit().await?;
+    tracing::info!(%league_id, %club_id, %lot_id, "player put on sale");
+    view(listed)
 }
 
 #[tracing::instrument(skip(pool, coach, now), fields(coach_id = %coach.id))]
@@ -499,14 +718,21 @@ pub async fn bid(
         .cloned()
         .ok_or(LeaguesError::NotCoach)?;
     let base = row.player.catalog_player_id.is_none();
-    if mine.division == SECOND_DIVISION && !base {
+    let seller_division = row.seller_club_id.and_then(|seller| {
+        bidding
+            .states
+            .iter()
+            .find(|state| state.id == seller)
+            .map(|state| state.division)
+    });
+    if !may_buy(mine.division, base, seller_division) {
         return Err(LeaguesError::BaseOnly);
     }
     let previous = leader(&row);
     let mut lot = Lot::restore(
         Money::new(row.starting_bid),
         Money::new(row.increment),
-        None,
+        row.seller_club_id,
         previous,
     );
     lot.bid(mine.id, Money::new(amount), capacity(&mine, false))?;
@@ -522,19 +748,15 @@ pub async fn bid(
     )
     .await?;
     move_lead(&mut bidding.states, previous, lot.leader());
-    let player = lot_player(&row.player)?;
-    let mut rng = squads::rng()?;
-    ai_round(
-        &mut transaction,
-        league_id,
-        lot_id,
+    let open = OpenLot {
+        id: lot_id,
         lot,
-        &player,
+        player: lot_player(&row.player)?,
         base,
-        &mut bidding,
-        &mut rng,
-    )
-    .await?;
+        seller_division,
+    };
+    let mut rng = squads::rng()?;
+    ai_round(&mut transaction, league_id, open, &mut bidding, &mut rng).await?;
     let updated = auction::lots(&mut *transaction, league_id, Some(&[lot_id]), now)
         .await?
         .into_iter()

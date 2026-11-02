@@ -53,7 +53,7 @@ pub(super) struct LotPlayerResponse {
 }
 
 #[derive(Serialize, ToSchema)]
-pub(super) struct LeaderResponse {
+pub(super) struct LotClubResponse {
     id: Uuid,
     name: String,
 }
@@ -66,8 +66,9 @@ pub(super) struct LotResponse {
     starting_bid: i64,
     increment: i64,
     minimum_bid: i64,
-    leader: Option<LeaderResponse>,
+    leader: Option<LotClubResponse>,
     leader_amount: Option<i64>,
+    seller: Option<LotClubResponse>,
     status: LotStatusName,
     opens_at: DateTime<Utc>,
     closes_at: DateTime<Utc>,
@@ -106,8 +107,12 @@ impl From<LotView> for LotResponse {
             leader: row
                 .leader_club_id
                 .zip(row.leader_name)
-                .map(|(id, name)| LeaderResponse { id, name }),
+                .map(|(id, name)| LotClubResponse { id, name }),
             leader_amount: row.leader_amount,
+            seller: row
+                .seller_club_id
+                .zip(row.seller_name)
+                .map(|(id, name)| LotClubResponse { id, name }),
             status: match row.status.as_str() {
                 OPEN => LotStatusName::Open,
                 SOLD => LotStatusName::Sold,
@@ -180,6 +185,57 @@ pub(super) async fn bid(
         path_id(&league_id)?,
         path_id(&lot_id)?,
         body.amount,
+        state.clock.now(),
+    )
+    .await?;
+    Ok(Json(lot.into()))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SaleRequest {
+    #[schema(minimum = 0)]
+    asking_price: Option<i64>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/leagues/{id}/clubs/{club_id}/players/{player_id}/sale",
+    operation_id = "put_on_sale",
+    tag = "auction",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "League id"),
+        ("club_id" = Uuid, Path, description = "Club id"),
+        ("player_id" = Uuid, Path, description = "Player id"),
+    ),
+    request_body = SaleRequest,
+    responses(
+        (status = OK, description = "The player is in the auction for 24 hours, starting at the national curve or the asking price if higher; with no bid he stays at the club", body = LotResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = FORBIDDEN, description = "forbidden: only the coach of the club", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+        (status = CONFLICT, description = "market_closed, player_on_sale, squad_too_small, last_at_position", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "player_not_in_club, invalid_price, invalid_request", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn put_on_sale(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+    Path((league_id, club_id, player_id)): Path<(String, String, String)>,
+    JsonBody(body): JsonBody<SaleRequest>,
+) -> Result<Json<LotResponse>, AppError> {
+    let asking = body.asking_price.unwrap_or_default();
+    if asking < 0 {
+        return Err(AppError::Unprocessable("invalid_price"));
+    }
+    let lot = auction::put_on_sale(
+        &state.db,
+        &user,
+        path_id(&league_id)?,
+        path_id(&club_id)?,
+        path_id(&player_id)?,
+        asking,
         state.clock.now(),
     )
     .await?;

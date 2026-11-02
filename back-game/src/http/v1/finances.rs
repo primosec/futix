@@ -22,6 +22,7 @@ pub(super) struct TotalsResponse {
     sponsorship: i64,
     expenses: i64,
     purchases: i64,
+    sales: i64,
 }
 
 impl From<Totals> for TotalsResponse {
@@ -32,6 +33,7 @@ impl From<Totals> for TotalsResponse {
             sponsorship: totals.sponsorship,
             expenses: totals.expenses,
             purchases: totals.purchases,
+            sales: totals.sales,
         }
     }
 }

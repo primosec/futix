@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE players SET club_id = $3, condition = 100, idle_matches = 0, updated_at = now()\n        WHERE league_id = $1 AND id = $2 AND club_id IS NOT DISTINCT FROM $4\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c819003ce83e219a86e0d5266217d1b33f3c4c8948c1da6e8c12a621a3cb05f0"
+}

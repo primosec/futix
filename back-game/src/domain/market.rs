@@ -9,6 +9,8 @@ pub const AI_COMMITMENT_PERCENT: i64 = 80;
 pub const AI_UPGRADE_STEP_PERCENT: i64 = 15;
 pub const AI_MAX_UPGRADE: u8 = 6;
 pub const AI_SALE_IDLE_MATCHES: u8 = 10;
+pub const AI_STARTER_SALE_PERCENT: i64 = 150;
+pub const SALE_HOURS: i64 = 24;
 
 const PRICE_CURVE: [(u8, i64); 11] = [
     (50, 50_000),
@@ -121,6 +123,17 @@ pub const fn minimum_increment(overall: Rating) -> Money {
 #[must_use]
 pub fn ai_spending_limit(wallet: Wallet) -> Money {
     (wallet.balance().percent(AI_COMMITMENT_PERCENT) - wallet.locked()).max(Money::ZERO)
+}
+
+#[must_use]
+pub fn ai_accepts_offer(overall: Rating, amount: Money, starter: bool) -> bool {
+    let floor = starting_bid(overall, Origin::Domestic);
+    let required = if starter {
+        round_price(floor.percent(AI_STARTER_SALE_PERCENT))
+    } else {
+        floor
+    };
+    amount >= required
 }
 
 #[must_use]
@@ -385,7 +398,7 @@ pub fn ai_bidding<C: Copy + PartialEq>(lot: &mut Lot<C>, bidders: &[AiBidder<C>]
 #[cfg(test)]
 mod tests {
     use super::{
-        AiBidder, Band, Bid, BidError, Capacity, Lot, Origin, Wallet, ai_bidding,
+        AiBidder, Band, Bid, BidError, Capacity, Lot, Origin, Wallet, ai_accepts_offer, ai_bidding,
         ai_spending_limit, ai_valuation, daily_lots, minimum_increment, starting_bid,
     };
     use crate::domain::{calendar::Weekday, economy::Money, rating::Rating, roster::Role};
@@ -630,6 +643,14 @@ mod tests {
             Vec::new()
         );
         assert_eq!(lot.leader().map(|bid| bid.club), Some('H'));
+    }
+
+    #[test]
+    fn the_ai_sells_a_reserve_at_the_curve_and_a_starter_for_half_as_much_again() {
+        assert!(!ai_accepts_offer(rating(80), mil(1_990), false));
+        assert!(ai_accepts_offer(rating(80), mil(2_000), false));
+        assert!(!ai_accepts_offer(rating(80), mil(2_990), true));
+        assert!(ai_accepts_offer(rating(80), mil(3_000), true));
     }
 
     #[test]

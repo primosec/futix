@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT (\n            (SELECT coalesce(sum(leader_amount), 0) FROM auction_lots\n             WHERE league_id = $1 AND leader_club_id = $2 AND status = 'open')\n            + (SELECT coalesce(sum(amount), 0) FROM transfer_offers\n               WHERE league_id = $1 AND buyer_club_id = $2 AND status = 'pending')\n        )::int8 AS \"locked!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "locked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c8f74b7d1aeff9ed24ea33b05eabae9342b26f233865ce5256885c4842d9c121"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH posted AS (\n            INSERT INTO ledger_entries (\n                league_id, season_id, club_id, kind, amount, match_id, lot_id, offer_id\n            )\n            SELECT $1, $2, club_id, kind, amount, match_id, lot_id, offer_id\n            FROM UNNEST($3::uuid[], $4::text[], $5::int8[], $6::uuid[], $7::uuid[], $8::uuid[])\n                AS entry (club_id, kind, amount, match_id, lot_id, offer_id)\n            RETURNING club_id, amount\n        )\n        UPDATE clubs c SET balance = c.balance + totals.amount\n        FROM (SELECT club_id, sum(amount) AS amount FROM posted GROUP BY club_id) AS totals\n        WHERE c.league_id = $1 AND c.id = totals.club_id\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "TextArray",
+        "Int8Array",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "01c0f9a1f84d573457006a7b2d5580c3a85d4a2faf8c265da85add21b37779ef"
+}

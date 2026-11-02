@@ -9,7 +9,7 @@ use super::{
 };
 use crate::repositories::{
     auction,
-    ledger::{self, EXPENSES, EntryRow, FIXED_BUDGET, PURCHASE, SPONSORSHIP, TICKETS},
+    ledger::{self, EXPENSES, EntryRow, FIXED_BUDGET, PURCHASE, SALE, SPONSORSHIP, TICKETS},
     seasons, world,
 };
 
@@ -20,6 +20,7 @@ pub enum EntryKind {
     Sponsorship,
     Expenses,
     Purchase,
+    Sale,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,7 @@ pub struct Totals {
     pub sponsorship: i64,
     pub expenses: i64,
     pub purchases: i64,
+    pub sales: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +81,7 @@ pub async fn finances(
             EntryKind::Sponsorship => &mut totals.sponsorship,
             EntryKind::Expenses => &mut totals.expenses,
             EntryKind::Purchase => &mut totals.purchases,
+            EntryKind::Sale => &mut totals.sales,
         };
         *slot += entry.amount;
         totals
@@ -101,6 +104,7 @@ impl TryFrom<EntryRow> for Entry {
             SPONSORSHIP => EntryKind::Sponsorship,
             EXPENSES => EntryKind::Expenses,
             PURCHASE => EntryKind::Purchase,
+            SALE => EntryKind::Sale,
             _ => return Err(DataError::UnknownEntryKind(row.kind)),
         };
         Ok(Self {

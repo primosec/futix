@@ -7,6 +7,7 @@ pub mod finances;
 pub mod leagues;
 pub mod lineups;
 pub mod matchdays;
+pub mod offers;
 pub mod players;
 pub mod preparation;
 pub mod seasons;

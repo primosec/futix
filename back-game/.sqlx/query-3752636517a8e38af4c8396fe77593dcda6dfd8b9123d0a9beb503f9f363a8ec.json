@@ -1,0 +1,173 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            o.id, o.season_id, o.player_id, p.name AS player_name,\n            o.buyer_club_id, b.name AS buyer_name, o.seller_club_id, s.name AS seller_name,\n            o.amount, o.status, o.created_at, o.expires_at, o.decided_at\n        FROM transfer_offers o\n        JOIN players p ON p.id = o.player_id\n        JOIN clubs b ON b.id = o.buyer_club_id\n        JOIN clubs s ON s.id = o.seller_club_id\n        WHERE o.league_id = $1 AND o.id = $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "season_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "season_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "player_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "player_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "player_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "buyer_club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "buyer_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "buyer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "seller_club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "seller_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "seller_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "decided_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "transfer_offers",
+            "name": "decided_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3752636517a8e38af4c8396fe77593dcda6dfd8b9123d0a9beb503f9f363a8ec"
+}

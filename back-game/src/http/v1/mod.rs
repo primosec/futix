@@ -7,6 +7,7 @@ mod invites;
 mod leagues;
 mod lineups;
 mod matches;
+mod offers;
 mod players;
 mod types;
 
@@ -40,6 +41,11 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(finances::show))
         .routes(routes!(auction::list))
         .routes(routes!(auction::bid))
+        .routes(routes!(auction::put_on_sale))
+        .routes(routes!(offers::list, offers::make))
+        .routes(routes!(offers::accept))
+        .routes(routes!(offers::reject))
+        .routes(routes!(offers::cancel))
         .routes(routes!(players::list))
         .routes(routes!(players::release))
 }

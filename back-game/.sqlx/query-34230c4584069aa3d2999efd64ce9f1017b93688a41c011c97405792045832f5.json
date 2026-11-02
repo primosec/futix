@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO auction_lots (\n            league_id, season_id, player_id, origin, starting_bid, increment, opens_at, closes_at\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n        RETURNING id\n        ",
+  "query": "\n        INSERT INTO auction_lots (\n            league_id, season_id, player_id, origin, starting_bid, increment, opens_at, closes_at,\n            seller_club_id\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n        RETURNING id\n        ",
   "describe": {
     "columns": [
       {
@@ -24,12 +24,13 @@
         "Int8",
         "Int8",
         "Timestamptz",
-        "Timestamptz"
+        "Timestamptz",
+        "Uuid"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "f34e2f65222fa945d345ed09f60dc49fe1e60b3b3dff02b4c7c4c5f8d4db99d7"
+  "hash": "34230c4584069aa3d2999efd64ce9f1017b93688a41c011c97405792045832f5"
 }

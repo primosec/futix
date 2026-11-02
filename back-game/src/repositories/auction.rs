@@ -45,13 +45,26 @@ pub struct LotRow {
     pub leader_club_id: Option<Uuid>,
     pub leader_name: Option<String>,
     pub leader_amount: Option<i64>,
+    pub seller_club_id: Option<Uuid>,
+    pub seller_name: Option<String>,
     pub status: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DueLot {
+    pub id: Uuid,
+    pub season_id: Uuid,
+    pub player_id: Uuid,
+    pub leader_club_id: Option<Uuid>,
+    pub leader_amount: Option<i64>,
+    pub seller_club_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewLot {
     pub season_id: Uuid,
     pub player_id: Uuid,
+    pub seller_club_id: Option<Uuid>,
     pub origin: &'static str,
     pub starting_bid: i64,
     pub increment: i64,
@@ -90,12 +103,18 @@ pub async fn club_states(
             c.id, c.division, c.coach_id, u.last_seen_at AS "coach_seen_at?", c.balance,
             (SELECT count(*) FROM players p WHERE p.league_id = c.league_id AND p.club_id = c.id)
                 AS "players!",
-            (SELECT coalesce(sum(l.leader_amount), 0)::int8 FROM auction_lots l
-             WHERE l.league_id = c.league_id AND l.leader_club_id = c.id AND l.status = 'open')
-                AS "locked!",
-            (SELECT count(*) FROM auction_lots l
-             WHERE l.league_id = c.league_id AND l.leader_club_id = c.id AND l.status = 'open')
-                AS "leading!"
+            (
+                (SELECT coalesce(sum(l.leader_amount), 0) FROM auction_lots l
+                 WHERE l.league_id = c.league_id AND l.leader_club_id = c.id AND l.status = 'open')
+                + (SELECT coalesce(sum(o.amount), 0) FROM transfer_offers o
+                   WHERE o.league_id = c.league_id AND o.buyer_club_id = c.id AND o.status = 'pending')
+            )::int8 AS "locked!",
+            (
+                (SELECT count(*) FROM auction_lots l
+                 WHERE l.league_id = c.league_id AND l.leader_club_id = c.id AND l.status = 'open')
+                + (SELECT count(*) FROM transfer_offers o
+                   WHERE o.league_id = c.league_id AND o.buyer_club_id = c.id AND o.status = 'pending')
+            ) AS "leading!"
         FROM clubs c
         LEFT JOIN users u ON u.id = c.coach_id
         WHERE c.league_id = $1
@@ -261,9 +280,10 @@ pub async fn insert_lot(
     sqlx::query_scalar!(
         r#"
         INSERT INTO auction_lots (
-            league_id, season_id, player_id, origin, starting_bid, increment, opens_at, closes_at
+            league_id, season_id, player_id, origin, starting_bid, increment, opens_at, closes_at,
+            seller_club_id
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING id
         "#,
         league_id,
@@ -274,6 +294,7 @@ pub async fn insert_lot(
         lot.increment,
         lot.opens_at,
         lot.closes_at,
+        lot.seller_club_id,
     )
     .fetch_one(connection)
     .await
@@ -290,12 +311,14 @@ pub async fn lots(
         SELECT
             l.id, l.origin, l.starting_bid, l.increment, l.opens_at, l.closes_at,
             l.leader_club_id, c.name AS "leader_name?", l.leader_amount, l.status,
+            l.seller_club_id, s.name AS "seller_name?",
             p.id AS player_id, p.catalog_player_id, p.name, p.age, p.primary_position,
             p.alternative_positions, p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa,
             p.fisico, p.goleiro
         FROM auction_lots l
         JOIN players p ON p.id = l.player_id
         LEFT JOIN clubs c ON c.id = l.leader_club_id
+        LEFT JOIN clubs s ON s.id = l.seller_club_id
         WHERE l.league_id = $1
           AND ($2::uuid[] IS NULL OR l.id = ANY($2))
           AND ($2::uuid[] IS NOT NULL OR l.status = 'open' OR l.closed_at >= $3)
@@ -336,6 +359,8 @@ pub async fn lots(
             leader_club_id: row.leader_club_id,
             leader_name: row.leader_name,
             leader_amount: row.leader_amount,
+            seller_club_id: row.seller_club_id,
+            seller_name: row.seller_name,
             status: row.status,
         })
         .collect())
@@ -359,10 +384,11 @@ pub async fn due_lots(
     connection: &mut PgConnection,
     league_id: Uuid,
     now: DateTime<Utc>,
-) -> Result<Vec<(Uuid, Uuid, Uuid, Option<Uuid>, Option<i64>)>, sqlx::Error> {
-    let rows = sqlx::query!(
+) -> Result<Vec<DueLot>, sqlx::Error> {
+    sqlx::query_as!(
+        DueLot,
         r#"
-        SELECT id, season_id, player_id, leader_club_id, leader_amount
+        SELECT id, season_id, player_id, leader_club_id, leader_amount, seller_club_id
         FROM auction_lots
         WHERE league_id = $1 AND status = 'open' AND closes_at <= $2
         ORDER BY closes_at, id
@@ -372,19 +398,7 @@ pub async fn due_lots(
         now,
     )
     .fetch_all(connection)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            (
-                row.id,
-                row.season_id,
-                row.player_id,
-                row.leader_club_id,
-                row.leader_amount,
-            )
-        })
-        .collect())
+    .await
 }
 
 pub async fn record_bids(
@@ -443,24 +457,55 @@ pub async fn close_lot(
     .map(|_| ())
 }
 
-pub async fn sign(
+pub async fn transfer(
     connection: &mut PgConnection,
     league_id: Uuid,
     player_id: Uuid,
-    club_id: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+    from: Option<Uuid>,
+    to: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query!(
         r#"
         UPDATE players SET club_id = $3, condition = 100, idle_matches = 0, updated_at = now()
-        WHERE league_id = $1 AND id = $2 AND club_id IS NULL
+        WHERE league_id = $1 AND id = $2 AND club_id IS NOT DISTINCT FROM $4
         "#,
         league_id,
         player_id,
-        club_id,
+        to,
+        from,
     )
     .execute(connection)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub async fn on_sale(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    club_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT player_id FROM auction_lots
+        WHERE league_id = $1 AND seller_club_id = $2 AND status = 'open'
+        "#,
+        league_id,
+        club_id,
+    )
+    .fetch_all(connection)
     .await
-    .map(|_| ())
+}
+
+pub async fn in_open_lot(
+    executor: impl PgExecutor<'_>,
+    player_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM auction_lots WHERE player_id = $1 AND status = 'open') AS "open!""#,
+        player_id,
+    )
+    .fetch_one(executor)
+    .await
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -499,13 +544,38 @@ pub async fn locked_by(
 ) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
-        SELECT coalesce(sum(leader_amount), 0)::int8 AS "locked!"
-        FROM auction_lots
-        WHERE league_id = $1 AND leader_club_id = $2 AND status = 'open'
+        SELECT (
+            (SELECT coalesce(sum(leader_amount), 0) FROM auction_lots
+             WHERE league_id = $1 AND leader_club_id = $2 AND status = 'open')
+            + (SELECT coalesce(sum(amount), 0) FROM transfer_offers
+               WHERE league_id = $1 AND buyer_club_id = $2 AND status = 'pending')
+        )::int8 AS "locked!"
         "#,
         league_id,
         club_id,
     )
     .fetch_one(executor)
+    .await
+}
+
+pub async fn active_league(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+) -> Result<Option<ActiveLeague>, sqlx::Error> {
+    sqlx::query_as!(
+        ActiveLeague,
+        r#"
+        SELECT
+            l.id, l.source_league, l.preparation_started_at AS "preparation_started_at!",
+            s.id AS season_id, s.starts_on
+        FROM leagues l
+        JOIN seasons s ON s.league_id = l.id
+        WHERE l.id = $1
+          AND l.status IN ('preparation', 'season')
+          AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)
+        "#,
+        league_id,
+    )
+    .fetch_optional(executor)
     .await
 }

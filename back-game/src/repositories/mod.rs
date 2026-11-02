@@ -4,6 +4,7 @@ pub mod invites;
 pub mod leagues;
 pub mod ledger;
 pub mod lineups;
+pub mod offers;
 pub mod seasons;
 pub mod sessions;
 pub mod users;

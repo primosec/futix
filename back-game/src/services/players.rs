@@ -12,7 +12,7 @@ use crate::{
         player::PlayerId,
         roster::{Roster, RosterPlayer},
     },
-    repositories::{leagues as league_rows, world},
+    repositories::{auction, leagues as league_rows, world},
 };
 
 pub async fn squad(
@@ -43,6 +43,7 @@ pub async fn release(
 ) -> Result<Vec<RosterPlayer>, LeaguesError> {
     leagues::find(pool, coach, league_id).await?;
     let mut transaction = pool.begin().await?;
+    auction::lock_league(&mut transaction, league_id).await?;
     let league = league_rows::lock_shared(&mut transaction, league_id)
         .await?
         .ok_or(LeaguesError::NotFound)?;
@@ -54,6 +55,10 @@ pub async fn release(
     }
     if LeagueStatus::parse(&league.status)? == LeagueStatus::Setup {
         return Err(LeaguesError::StillInSetup);
+    }
+    let on_sale = auction::on_sale(&mut transaction, league_id, club_id).await?;
+    if players.iter().any(|player| on_sale.contains(player)) {
+        return Err(LeaguesError::PlayerOnSale);
     }
 
     let squad = world::club_players(&mut *transaction, league_id, &[club_id])

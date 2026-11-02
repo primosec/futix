@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            l.id, l.origin, l.starting_bid, l.increment, l.opens_at, l.closes_at,\n            l.leader_club_id, c.name AS \"leader_name?\", l.leader_amount, l.status,\n            p.id AS player_id, p.catalog_player_id, p.name, p.age, p.primary_position,\n            p.alternative_positions, p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa,\n            p.fisico, p.goleiro\n        FROM auction_lots l\n        JOIN players p ON p.id = l.player_id\n        LEFT JOIN clubs c ON c.id = l.leader_club_id\n        WHERE l.league_id = $1\n          AND ($2::uuid[] IS NULL OR l.id = ANY($2))\n          AND ($2::uuid[] IS NOT NULL OR l.status = 'open' OR l.closed_at >= $3)\n        ORDER BY l.closes_at, l.id\n        ",
+  "query": "\n        SELECT\n            l.id, l.origin, l.starting_bid, l.increment, l.opens_at, l.closes_at,\n            l.leader_club_id, c.name AS \"leader_name?\", l.leader_amount, l.status,\n            l.seller_club_id, s.name AS \"seller_name?\",\n            p.id AS player_id, p.catalog_player_id, p.name, p.age, p.primary_position,\n            p.alternative_positions, p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa,\n            p.fisico, p.goleiro\n        FROM auction_lots l\n        JOIN players p ON p.id = l.player_id\n        LEFT JOIN clubs c ON c.id = l.leader_club_id\n        LEFT JOIN clubs s ON s.id = l.seller_club_id\n        WHERE l.league_id = $1\n          AND ($2::uuid[] IS NULL OR l.id = ANY($2))\n          AND ($2::uuid[] IS NOT NULL OR l.status = 'open' OR l.closed_at >= $3)\n        ORDER BY l.closes_at, l.id\n        ",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,28 @@
       },
       {
         "ordinal": 10,
+        "name": "seller_club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "auction_lots",
+            "name": "seller_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "seller_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
         "name": "player_id",
         "type_info": "Uuid",
         "origin": {
@@ -125,7 +147,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "catalog_player_id",
         "type_info": "Uuid",
         "origin": {
@@ -136,7 +158,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 14,
         "name": "name",
         "type_info": "Text",
         "origin": {
@@ -147,7 +169,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 15,
         "name": "age",
         "type_info": "Int2",
         "origin": {
@@ -158,7 +180,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 16,
         "name": "primary_position",
         "type_info": "Text",
         "origin": {
@@ -169,7 +191,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 17,
         "name": "alternative_positions",
         "type_info": "TextArray",
         "origin": {
@@ -180,7 +202,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 18,
         "name": "velocidade",
         "type_info": "Int2",
         "origin": {
@@ -191,7 +213,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 19,
         "name": "finalizacao",
         "type_info": "Int2",
         "origin": {
@@ -202,7 +224,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 20,
         "name": "passe",
         "type_info": "Int2",
         "origin": {
@@ -213,7 +235,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 21,
         "name": "drible",
         "type_info": "Int2",
         "origin": {
@@ -224,7 +246,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 22,
         "name": "defesa",
         "type_info": "Int2",
         "origin": {
@@ -235,7 +257,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 23,
         "name": "fisico",
         "type_info": "Int2",
         "origin": {
@@ -246,7 +268,7 @@
         }
       },
       {
-        "ordinal": 22,
+        "ordinal": 24,
         "name": "goleiro",
         "type_info": "Int2",
         "origin": {
@@ -275,6 +297,8 @@
       false,
       true,
       false,
+      true,
+      false,
       false,
       true,
       false,
@@ -290,5 +314,5 @@
       false
     ]
   },
-  "hash": "60f6429908902605cc344d8b7d51ce85a7a63ab8975e03ea8b5e94f7148c445b"
+  "hash": "ef5dc37078225b9ed53a0d56bd0d8899b8da0973ee33319f397844d96b6aa4e5"
 }

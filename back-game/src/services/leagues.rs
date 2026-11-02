@@ -81,6 +81,16 @@ pub enum LeaguesError {
     LineupUnavailable,
     #[error("the auction lot is closed")]
     LotClosed,
+    #[error("the market is closed")]
+    MarketClosed,
+    #[error("the player is on sale")]
+    PlayerOnSale,
+    #[error("the player has no club")]
+    PlayerWithoutClub,
+    #[error("the club already made an offer for this player")]
+    OfferExists,
+    #[error("the offer is no longer open")]
+    OfferClosed,
     #[error("clubs of the second division only sign base players")]
     BaseOnly,
     #[error(transparent)]

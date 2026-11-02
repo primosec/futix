@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            c.id, c.division, c.coach_id, u.last_seen_at AS \"coach_seen_at?\", c.balance,\n            (SELECT count(*) FROM players p WHERE p.league_id = c.league_id AND p.club_id = c.id)\n                AS \"players!\",\n            (SELECT coalesce(sum(l.leader_amount), 0)::int8 FROM auction_lots l\n             WHERE l.league_id = c.league_id AND l.leader_club_id = c.id AND l.status = 'open')\n                AS \"locked!\",\n            (SELECT count(*) FROM auction_lots l\n             WHERE l.league_id = c.league_id AND l.leader_club_id = c.id AND l.status = 'open')\n                AS \"leading!\"\n        FROM clubs c\n        LEFT JOIN users u ON u.id = c.coach_id\n        WHERE c.league_id = $1\n        ORDER BY c.id\n        ",
+  "query": "\n        SELECT\n            c.id, c.division, c.coach_id, u.last_seen_at AS \"coach_seen_at?\", c.balance,\n            (SELECT count(*) FROM players p WHERE p.league_id = c.league_id AND p.club_id = c.id)\n                AS \"players!\",\n            (\n                (SELECT coalesce(sum(l.leader_amount), 0) FROM auction_lots l\n                 WHERE l.league_id = c.league_id AND l.leader_club_id = c.id AND l.status = 'open')\n                + (SELECT coalesce(sum(o.amount), 0) FROM transfer_offers o\n                   WHERE o.league_id = c.league_id AND o.buyer_club_id = c.id AND o.status = 'pending')\n            )::int8 AS \"locked!\",\n            (\n                (SELECT count(*) FROM auction_lots l\n                 WHERE l.league_id = c.league_id AND l.leader_club_id = c.id AND l.status = 'open')\n                + (SELECT count(*) FROM transfer_offers o\n                   WHERE o.league_id = c.league_id AND o.buyer_club_id = c.id AND o.status = 'pending')\n            ) AS \"leading!\"\n        FROM clubs c\n        LEFT JOIN users u ON u.id = c.coach_id\n        WHERE c.league_id = $1\n        ORDER BY c.id\n        ",
   "describe": {
     "columns": [
       {
@@ -93,5 +93,5 @@
       null
     ]
   },
-  "hash": "6bff0ca6affc7cdc85a37693d665cac863cf1d3b74afdb9214036e1f2fda2c36"
+  "hash": "a9725e089a9b0a0eb021c0eb3794a88e25501366aa7b06633f17ef40696584df"
 }

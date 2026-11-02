@@ -145,7 +145,7 @@ pub(super) async fn list(
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
         (status = FORBIDDEN, description = "forbidden: only the coach of the club", body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
-        (status = CONFLICT, description = "league_in_setup, squad_too_small, last_at_position", body = Problem, content_type = "application/problem+json"),
+        (status = CONFLICT, description = "league_in_setup, squad_too_small, last_at_position, player_on_sale", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, description = "invalid_players, player_not_in_club, invalid_request", body = Problem, content_type = "application/problem+json"),
     )
 )]

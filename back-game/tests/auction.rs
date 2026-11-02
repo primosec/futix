@@ -196,7 +196,8 @@ async fn each_day_opens_its_lots_once_and_the_ai_bids_up_to_its_ceiling() {
         league.tick(WEDNESDAY).await,
         AuctionTick {
             lots_opened: 1,
-            lots_closed: 0
+            lots_closed: 0,
+            offers_expired: 0,
         }
     );
     assert!(league.tick("2026-11-04T20:00:00Z").await.is_idle());

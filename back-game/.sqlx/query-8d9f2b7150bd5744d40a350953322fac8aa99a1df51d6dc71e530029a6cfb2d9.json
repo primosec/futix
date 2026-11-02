@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE transfer_offers SET status = 'rejected', decided_at = $3\n        WHERE player_id = $1 AND id <> $2 AND status = 'pending'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8d9f2b7150bd5744d40a350953322fac8aa99a1df51d6dc71e530029a6cfb2d9"
+}

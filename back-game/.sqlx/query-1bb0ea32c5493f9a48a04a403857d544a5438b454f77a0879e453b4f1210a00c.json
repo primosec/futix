@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE transfer_offers SET status = 'expired', decided_at = $2\n        WHERE league_id = $1 AND status = 'pending' AND expires_at <= $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1bb0ea32c5493f9a48a04a403857d544a5438b454f77a0879e453b4f1210a00c"
+}
