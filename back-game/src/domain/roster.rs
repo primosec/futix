@@ -1,6 +1,9 @@
 use std::cmp::Reverse;
 
+use rand::Rng;
+
 use super::{
+    career,
     condition::Condition,
     engine::{MatchEvent, MatchReport, Side},
     formation::Formation,
@@ -263,6 +266,35 @@ impl Roster {
         }
     }
 
+    pub fn age_and_retire(&mut self, rng: &mut impl Rng) -> Vec<RosterPlayer> {
+        let (retired, active) = self
+            .players
+            .drain(..)
+            .partition(|player| career::retires(player.squad.player.age().saturating_add(1), rng));
+        self.players = active;
+        for player in &mut self.players {
+            player.squad.player.age_one_year();
+        }
+        retired
+    }
+
+    #[must_use]
+    pub fn neediest_position(&self, formation: Formation) -> Option<Position> {
+        let slots = formation.slots();
+        Position::ALL
+            .into_iter()
+            .filter(|position| slots.contains(position))
+            .min_by_key(|position| {
+                let needed = slots.iter().filter(|slot| *slot == position).count();
+                let covering = self
+                    .players
+                    .iter()
+                    .filter(|player| player.squad.player.positions().contains(*position))
+                    .count();
+                i64::try_from(covering).unwrap_or(i64::MAX) - i64::try_from(needed).unwrap_or(0)
+            })
+    }
+
     pub fn promote(&mut self, prospect: RosterPlayer) -> Vec<RosterPlayer> {
         let keep = prospect.squad.id;
         self.players.push(prospect);
@@ -348,6 +380,7 @@ fn injury(report: &MatchReport, side: Side, id: PlayerId) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
+    use rand::{SeedableRng, rngs::ChaCha8Rng};
     use uuid::Uuid;
 
     use super::{LineupError, MAX_SQUAD, Role, Roster, RosterPlayer, SquadError};
@@ -684,6 +717,54 @@ mod tests {
         assert_eq!(leaving.squad.id, id(205));
         assert_eq!(roster.len(), MAX_SQUAD - 1);
         assert_eq!(roster.remove(id(205)), None);
+    }
+
+    fn veteran(value_id: u128, age: u8) -> RosterPlayer {
+        let mut player = roster_player(value_id, Position::Zag, 70);
+        player.squad.player = Player::new(
+            "Veterano",
+            Positions::new(Position::Zag, []),
+            *player.squad.player.attributes(),
+            age,
+        )
+        .expect("valid player");
+        player
+    }
+
+    #[test]
+    fn a_new_season_ages_everyone_and_retires_the_oldest() {
+        let mut roster = roster();
+        roster.players.push(veteran(700, 41));
+        roster.players.push(veteran(701, 30));
+        let mut rng = ChaCha8Rng::seed_from_u64(9);
+        let retired = roster.age_and_retire(&mut rng);
+        let retired_ids: Vec<PlayerId> = retired.iter().map(|player| player.squad.id).collect();
+        assert_eq!(retired_ids, vec![id(700)]);
+        assert!(
+            roster
+                .players()
+                .iter()
+                .all(|player| player.squad.player.age() == 26 || player.squad.id == id(701))
+        );
+        assert_eq!(
+            roster
+                .players()
+                .iter()
+                .find(|player| player.squad.id == id(701))
+                .map(|player| player.squad.player.age()),
+            Some(31)
+        );
+    }
+
+    #[test]
+    fn the_neediest_position_is_the_one_without_cover() {
+        let mut roster = roster();
+        assert!(roster.neediest_position(Formation::F442).is_some());
+        roster.remove(id(1)).expect("right back in squad");
+        assert_eq!(
+            roster.neediest_position(Formation::F442),
+            Some(Position::Ld)
+        );
     }
 
     #[test]

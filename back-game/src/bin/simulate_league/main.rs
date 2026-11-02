@@ -39,6 +39,7 @@ fn main() -> anyhow::Result<()> {
         bail!("league {league:?} has fewer than two clubs with a full team");
     }
     let origins = report::origins_of(&clubs);
+    let initial_age = report::average_age(&clubs);
 
     let mut metrics = Metrics::new(clubs.len());
     for index in 0..seasons {
@@ -50,6 +51,7 @@ fn main() -> anyhow::Result<()> {
     report::log_development(&clubs, &metrics, seasons);
     report::log_progression(&clubs, &origins, &metrics);
     report::log_youth(&clubs, &metrics, seasons);
+    report::log_career(&clubs, &metrics, seasons, initial_age);
     report::log_cup(&clubs, &metrics);
     report::log_market(&clubs, &metrics, &pool, seasons);
     report::log_finance(&metrics.finance);

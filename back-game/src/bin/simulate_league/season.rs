@@ -14,16 +14,17 @@ use back_game::{
         fixtures::{Round, double_round_robin},
         formation::Formation,
         market::{AUCTION_CLOSED_FINAL_DAYS, Wallet},
-        player::PlayerId,
+        player::{Player, PlayerId},
+        position::Position,
         progression::Progress,
-        roster::{MAX_SQUAD, Roster, RosterPlayer},
-        standings::{self, Standing},
+        roster::{MAX_SQUAD, MIN_SQUAD, Roster, RosterPlayer},
+        standings::{Standing, Table},
         tactic::Tactic,
         team::{SquadPlayer, TeamSheet},
     },
     import::ea::ImportedPlayer,
 };
-use rand::{Rng, RngExt};
+use rand::{Rng, RngExt, seq::SliceRandom};
 use uuid::Uuid;
 
 use crate::{
@@ -93,7 +94,7 @@ pub fn play_season(
     metrics: &mut Metrics,
     rng: &mut impl Rng,
 ) -> anyhow::Result<()> {
-    promote_prospects(clubs, pool, season, metrics, rng)?;
+    turn_season(clubs, pool, season, metrics, rng)?;
     let (strengths, ledgers) = open_books(clubs);
 
     let rounds = double_round_robin(clubs.len());
@@ -109,7 +110,7 @@ pub fn play_season(
         pool,
         metrics,
         number: season,
-        table: vec![Standing::default(); count],
+        table: drawn_table(count, rng),
         ledgers,
         away_this_week: vec![0; count],
         played_today: vec![false; count],
@@ -146,38 +147,58 @@ pub fn play_season(
     Ok(())
 }
 
-fn promote_prospects(
+fn turn_season(
     clubs: &mut [Club],
     pool: &mut Pool,
     season: u32,
     metrics: &mut Metrics,
     rng: &mut impl Rng,
 ) -> anyhow::Result<()> {
+    if season > 0 {
+        for club in clubs.iter_mut() {
+            let retired = club.roster.age_and_retire(rng);
+            metrics.career.record_retired(&retired);
+        }
+        metrics.career.pool_retired += pool.age_and_retire(rng);
+    }
+
     for club in clubs.iter_mut() {
         club.roster.start_season();
         let (player, progress) = academy::prospect(rng).context("failed to create a prospect")?;
-        let id = PlayerId::new(Uuid::from_u128(rng.random()));
-        metrics.youth.promoted(
-            id,
-            Prospect {
-                season,
-                overall: player.overall().value(),
-                ceiling: progress.ceiling().value(),
-            },
-        );
-        let prospect = RosterPlayer::new(
-            SquadPlayer {
-                id,
-                player,
-                condition: Condition::FULL,
-            },
-            progress,
-        );
+        let summary = Prospect {
+            season,
+            overall: player.overall().value(),
+            ceiling: progress.ceiling().value(),
+        };
+        let prospect = academy_player(player, progress, rng);
+        metrics.youth.promoted(prospect.squad.id, summary);
         let released = club.roster.promote(prospect);
         metrics.youth.released(&released);
         pool.add_released(released);
+
+        while club.roster.len() < MIN_SQUAD {
+            let position = club
+                .roster
+                .neediest_position(FORMATION)
+                .unwrap_or(Position::Mc);
+            let (player, progress) =
+                academy::prospect_at(position, rng).context("failed to call up a prospect")?;
+            club.roster.sign(academy_player(player, progress, rng))?;
+            metrics.career.called_up += 1;
+        }
     }
     Ok(())
+}
+
+fn academy_player(player: Player, progress: Progress, rng: &mut impl Rng) -> RosterPlayer {
+    RosterPlayer::new(
+        SquadPlayer {
+            id: PlayerId::new(Uuid::from_u128(rng.random())),
+            player,
+            condition: Condition::FULL,
+        },
+        progress,
+    )
 }
 
 fn open_books(clubs: &mut [Club]) -> (Vec<u32>, Vec<Ledger>) {
@@ -208,7 +229,7 @@ struct Season<'a> {
     pool: &'a mut Pool,
     metrics: &'a mut Metrics,
     number: u32,
-    table: Vec<Standing>,
+    table: Table,
     ledgers: Vec<Ledger>,
     away_this_week: Vec<u32>,
     played_today: Vec<bool>,
@@ -220,18 +241,14 @@ impl Season<'_> {
     fn play_league_round(&mut self, round: &Round, rng: &mut impl Rng) -> anyhow::Result<()> {
         for &(home, away) in round {
             let report = self.play(home, away, Competition::League, rng)?;
-            if let Some(standing) = self.table.get_mut(home) {
-                standing.record(report.home.goals, report.away.goals);
-            }
-            if let Some(standing) = self.table.get_mut(away) {
-                standing.record(report.away.goals, report.home.goals);
-            }
+            self.table
+                .record(home, away, report.home.goals, report.away.goals);
         }
         Ok(())
     }
 
     fn draw_cup(&mut self) -> anyhow::Result<()> {
-        let order = standings::ranking(&self.table);
+        let order = self.table.ranking();
         let qualified: [usize; CUP_CLUBS] = order
             .get(..CUP_CLUBS)
             .context("not enough clubs for the cup")?
@@ -347,7 +364,7 @@ impl Season<'_> {
 
     fn close(mut self, strengths: &[u32]) {
         let season = self.number;
-        let order = standings::ranking(&self.table);
+        let order = self.table.ranking();
         let count = self.clubs.len();
         for (position, &index) in order.iter().enumerate() {
             let prize = economy::league_prize(position + 1, count);
@@ -374,7 +391,7 @@ impl Season<'_> {
                 .iter()
                 .filter_map(|index| ledgers.get(*index).copied()),
         );
-        for (total, standing) in self.metrics.table.iter_mut().zip(&self.table) {
+        for (total, standing) in self.metrics.table.iter_mut().zip(self.table.rows()) {
             *total += *standing;
         }
 
@@ -384,14 +401,14 @@ impl Season<'_> {
             .collect();
         let pairs: Vec<(f64, f64)> = averages
             .iter()
-            .zip(&self.table)
+            .zip(self.table.rows())
             .map(|(strength, standing)| (*strength, f64::from(standing.points())))
             .collect();
         let champion = order.first().copied().unwrap_or_default();
         self.metrics.seasons.push(SeasonSummary {
             season,
             champion,
-            champion_points: self.table.get(champion).map_or(0, Standing::points),
+            champion_points: self.table.rows().get(champion).map_or(0, Standing::points),
             cup_champion,
             weakest_strength: averages.iter().copied().fold(f64::INFINITY, f64::min),
             strongest_strength: averages.iter().copied().fold(0.0, f64::max),
@@ -440,4 +457,10 @@ fn random_tactic(rng: &mut impl Rng) -> Tactic {
         .get(index)
         .copied()
         .unwrap_or(Tactic::Equilibrado)
+}
+
+fn drawn_table(clubs: usize, rng: &mut impl Rng) -> Table {
+    let mut places: Vec<usize> = (0..clubs).collect();
+    places.shuffle(rng);
+    Table::new(places)
 }

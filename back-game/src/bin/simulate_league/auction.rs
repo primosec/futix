@@ -4,6 +4,7 @@ use anyhow::Context;
 use back_game::{
     domain::{
         calendar::Weekday,
+        career,
         condition::Condition,
         economy::Money,
         market::{self, AI_SALE_IDLE_MATCHES, Band, Bid, Capacity, Lot, Origin},
@@ -55,6 +56,22 @@ impl Pool {
         for player in released {
             self.add(player, Origin::Domestic);
         }
+    }
+
+    pub fn age_and_retire(&mut self, rng: &mut impl Rng) -> u32 {
+        let mut retired = 0;
+        for listed in self.bands.values_mut() {
+            listed.retain_mut(|entry| {
+                let age = entry.player.squad.player.age().saturating_add(1);
+                if career::retires(age, rng) {
+                    retired += 1;
+                    return false;
+                }
+                entry.player.squad.player.age_one_year();
+                true
+            });
+        }
+        retired
     }
 
     pub fn size(&self, band: Band) -> usize {

@@ -135,6 +135,10 @@ impl Player {
         self.age
     }
 
+    pub fn age_one_year(&mut self) {
+        self.age = self.age.saturating_add(1).min(MAX_AGE);
+    }
+
     #[must_use]
     pub fn overall(&self) -> Rating {
         self.weighted_overall(self.positions.primary())
@@ -383,6 +387,17 @@ mod tests {
             12,
         );
         assert_eq!(result, Err(PlayerError::InvalidAge(12)));
+    }
+
+    #[test]
+    fn players_age_one_year_at_a_time_up_to_the_limit() {
+        let mut player = striker();
+        player.age_one_year();
+        assert_eq!(player.age(), 25);
+        for _ in 0..40 {
+            player.age_one_year();
+        }
+        assert_eq!(player.age(), super::MAX_AGE);
     }
 
     #[test]

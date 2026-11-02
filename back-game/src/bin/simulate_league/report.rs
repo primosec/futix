@@ -421,3 +421,27 @@ pub fn log_table(clubs: &[Club], table: &[Standing], seasons: u32) {
         );
     }
 }
+
+pub fn average_age(clubs: &[Club]) -> f64 {
+    let (total, count) = clubs
+        .iter()
+        .flat_map(|club| club.roster.players())
+        .fold((0_u32, 0_u32), |(total, count), player| {
+            (total + u32::from(player.squad.player.age()), count + 1)
+        });
+    f64::from(total) / f64::from(count.max(1))
+}
+
+pub fn log_career(clubs: &[Club], metrics: &Metrics, seasons: u32, initial_age: f64) {
+    let career = &metrics.career;
+    let club_seasons = u32::try_from(clubs.len()).unwrap_or(u32::MAX) * seasons;
+    tracing::info!(
+        retired_per_club_season = %per_match(career.retired, club_seasons),
+        average_retirement_age = %per_match(career.retired_age_total, career.retired),
+        retired_from_auction_pool = career.pool_retired,
+        academy_call_ups_per_club_season = %per_match(career.called_up, club_seasons),
+        initial_average_age = %format!("{initial_age:.1}"),
+        final_average_age = %format!("{:.1}", average_age(clubs)),
+        "ageing and retirement"
+    );
+}

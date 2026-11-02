@@ -63,12 +63,12 @@ Dentro de `back-game/`, com o arquivo da EA em `players/`:
 cargo run --release --bin simulate_league -- ..\players\male_players.csv "Premier League" 1 20
 ```
 
-Argumentos: arquivo, liga (como está na base da EA), semente e número de temporadas seguidas. Cada temporada segue o calendário do jogo: liga de segunda a sábado, copa com os 8 primeiros do turno nos 3 últimos domingos (com pênaltis), escalação da IA, cansaço, lesões, evolução por XP, falta de ritmo, uma revelação da base por clube, a economia (renda dos jogos, despesas, prêmios e verba fixa inversa à força) e o leilão diário, com a semana de preparação. Os jogadores das outras ligas da base são o exterior do leilão.
+Argumentos: arquivo, liga (como está na base da EA), semente e número de temporadas seguidas. Cada temporada segue o calendário do jogo: liga de segunda a sábado, copa com os 8 primeiros do turno nos 3 últimos domingos (com pênaltis), escalação da IA, cansaço, lesões, evolução por XP, falta de ritmo, uma revelação da base por clube, idade e aposentadoria, a economia (renda dos jogos, despesas, prêmios e verba fixa inversa à força) e o leilão diário, com a semana de preparação. Os jogadores das outras ligas da base são o exterior do leilão.
 
 Mostra:
 - médias por jogo, resultados e o efeito das táticas;
 - a condição dos titulares, as lesões e o rodízio por posição;
-- a evolução dos jogadores, a falta de ritmo e as revelações;
+- a evolução dos jogadores, a falta de ritmo, as revelações e as aposentadorias;
 - a copa: pênaltis e títulos por posição no turno;
 - o leilão: lotes vendidos por faixa, preços, vendas da IA, dispensas e as contratações mais caras;
 - o dinheiro e as contratações por posição final;

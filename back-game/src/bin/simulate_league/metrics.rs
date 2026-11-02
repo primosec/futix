@@ -27,6 +27,7 @@ pub struct Metrics {
     pub development: DevelopmentMetrics,
     pub youth: YouthMetrics,
     pub market: MarketMetrics,
+    pub career: CareerMetrics,
     pub seasons: Vec<SeasonSummary>,
     pub table: Vec<Standing>,
 }
@@ -322,5 +323,22 @@ pub fn correlation(pairs: &[(f64, f64)]) -> f64 {
         0.0
     } else {
         covariance / denominator
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct CareerMetrics {
+    pub retired: u32,
+    pub retired_age_total: u32,
+    pub pool_retired: u32,
+    pub called_up: u32,
+}
+
+impl CareerMetrics {
+    pub fn record_retired(&mut self, retired: &[RosterPlayer]) {
+        for player in retired {
+            self.retired += 1;
+            self.retired_age_total += u32::from(player.squad.player.age());
+        }
     }
 }

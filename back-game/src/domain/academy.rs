@@ -183,6 +183,13 @@ pub fn prospect(rng: &mut impl Rng) -> Result<(Player, Progress), PlayerError> {
     let position = PROSPECT_POSITIONS
         .choose_weighted(rng, |(_, weight)| *weight)
         .map_or(FALLBACK_POSITION, |(position, _)| *position);
+    prospect_at(position, rng)
+}
+
+pub fn prospect_at(
+    position: Position,
+    rng: &mut impl Rng,
+) -> Result<(Player, Progress), PlayerError> {
     let overall = Rating::saturating(u32::from(
         rng.random_range(PROSPECT_MIN_OVERALL..=PROSPECT_MAX_OVERALL),
     ));
@@ -225,6 +232,7 @@ mod tests {
     use super::{
         OUTFIELD_GOALKEEPING, PROSPECT_MAX_AGE, PROSPECT_MAX_HEADROOM, PROSPECT_MAX_OVERALL,
         PROSPECT_MIN_AGE, PROSPECT_MIN_HEADROOM, PROSPECT_MIN_OVERALL, generate, prospect,
+        prospect_at,
     };
     use crate::domain::{attributes::AttributeKind, position::Position, rating::Rating};
 
@@ -272,6 +280,14 @@ mod tests {
             assert!(progress.is_academy());
             assert!(player.name().contains(' '));
         }
+    }
+
+    #[test]
+    fn a_prospect_can_be_called_up_for_a_given_position() {
+        let mut rng = ChaCha8Rng::seed_from_u64(15);
+        let (keeper, progress) = prospect_at(Position::Gol, &mut rng).expect("valid prospect");
+        assert_eq!(keeper.positions().primary(), Position::Gol);
+        assert!(progress.is_academy());
     }
 
     #[test]
