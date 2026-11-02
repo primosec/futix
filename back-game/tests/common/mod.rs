@@ -235,3 +235,40 @@ pub async fn signed_up(db: &TestDb, app: &Router, email: &str, role: Role) -> St
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     reply.session().expect("a session cookie")
 }
+
+pub const SEEDED_LEAGUE: &str = "Bundesliga";
+
+pub async fn seed_catalog(pool: &PgPool) {
+    sqlx::query(
+        r"
+        INSERT INTO catalog_players (
+            ea_id, name, age, primary_position,
+            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
+            overall, ea_overall, nation, league, team
+        )
+        SELECT
+            l.first_id + t * 100 + p.slot,
+            'Jogador ' || l.prefix || t || '-' || p.slot,
+            25,
+            p.position,
+            v.rating, v.rating, v.rating, v.rating, v.rating, v.rating,
+            CASE WHEN p.position = 'GOL' THEN v.rating ELSE 10 END,
+            v.rating, v.rating, 'Alemanha', l.league, l.prefix || ' ' || lpad(t::text, 2, '0')
+        FROM (VALUES
+            ('Bundesliga', 'A', 18, 80, 16, 100000),
+            ('Bundesliga 2', 'B', 18, 70, 16, 200000),
+            ('3. Liga', 'C', 5, 62, 12, 300000)
+        ) AS l (league, prefix, teams, base, squad, first_id)
+        CROSS JOIN LATERAL generate_series(1, l.teams) AS t
+        CROSS JOIN LATERAL unnest(ARRAY[
+            'GOL', 'LD', 'ZAG', 'ZAG', 'LE', 'VOL', 'MC', 'MC',
+            'MEI', 'PD', 'PE', 'ATA', 'ATA', 'GOL', 'ZAG', 'MC'
+        ]) WITH ORDINALITY AS p (position, slot)
+        CROSS JOIN LATERAL (SELECT (l.base - t)::smallint AS rating) AS v
+        WHERE p.slot <= l.squad
+        ",
+    )
+    .execute(pool)
+    .await
+    .expect("seed the catalog");
+}

@@ -1,0 +1,128 @@
+use crate::{
+    domain::{
+        attributes::Attributes,
+        player::{Player, PlayerError, Positions},
+        position::Position,
+        rating::Rating,
+    },
+    repositories::Ratings,
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum DataError {
+    #[error("stored value {0} does not fit the field")]
+    OutOfRange(i64),
+    #[error("unknown stored position {0:?}")]
+    UnknownPosition(String),
+    #[error(transparent)]
+    Player(#[from] PlayerError),
+}
+
+pub fn player(
+    name: &str,
+    age: i16,
+    primary: &str,
+    alternatives: &[String],
+    ratings: Ratings,
+) -> Result<Player, DataError> {
+    let primary = position(primary)?;
+    let alternatives = alternatives
+        .iter()
+        .map(|code| position(code))
+        .collect::<Result<Vec<_>, _>>()?;
+    let attributes = Attributes {
+        velocidade: rating(ratings.velocidade)?,
+        finalizacao: rating(ratings.finalizacao)?,
+        passe: rating(ratings.passe)?,
+        drible: rating(ratings.drible)?,
+        defesa: rating(ratings.defesa)?,
+        fisico: rating(ratings.fisico)?,
+        goleiro: rating(ratings.goleiro)?,
+    };
+    let age = u8::try_from(age).map_err(|_| DataError::OutOfRange(i64::from(age)))?;
+    Ok(Player::new(
+        name,
+        Positions::new(primary, alternatives),
+        attributes,
+        age,
+    )?)
+}
+
+#[must_use]
+pub fn ratings(attributes: &Attributes) -> Ratings {
+    Ratings {
+        velocidade: i16::from(attributes.velocidade.value()),
+        finalizacao: i16::from(attributes.finalizacao.value()),
+        passe: i16::from(attributes.passe.value()),
+        drible: i16::from(attributes.drible.value()),
+        defesa: i16::from(attributes.defesa.value()),
+        fisico: i16::from(attributes.fisico.value()),
+        goleiro: i16::from(attributes.goleiro.value()),
+    }
+}
+
+#[must_use]
+pub fn position_codes(player: &Player) -> (String, Vec<String>) {
+    let positions = player.positions();
+    (
+        positions.primary().code().to_owned(),
+        positions
+            .alternatives()
+            .iter()
+            .map(|position| position.code().to_owned())
+            .collect(),
+    )
+}
+
+fn position(code: &str) -> Result<Position, DataError> {
+    Position::from_code(code).ok_or_else(|| DataError::UnknownPosition(code.to_owned()))
+}
+
+fn rating(value: i16) -> Result<Rating, DataError> {
+    u8::try_from(value)
+        .ok()
+        .and_then(|value| Rating::new(value).ok())
+        .ok_or(DataError::OutOfRange(i64::from(value)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DataError, player, position_codes, ratings};
+    use crate::repositories::Ratings;
+
+    const RATINGS: Ratings = Ratings {
+        velocidade: 80,
+        finalizacao: 85,
+        passe: 70,
+        drible: 82,
+        defesa: 30,
+        fisico: 75,
+        goleiro: 10,
+    };
+
+    #[test]
+    fn stored_rows_round_trip_through_the_domain() {
+        let stored = player("Atacante", 24, "ATA", &["PE".to_owned()], RATINGS).expect("valid row");
+        assert_eq!(ratings(stored.attributes()), RATINGS);
+        assert_eq!(
+            position_codes(&stored),
+            ("ATA".to_owned(), vec!["PE".to_owned()])
+        );
+    }
+
+    #[test]
+    fn broken_rows_are_reported() {
+        assert!(matches!(
+            player("X", 24, "XYZ", &[], RATINGS),
+            Err(DataError::UnknownPosition(_))
+        ));
+        let broken = Ratings {
+            passe: 120,
+            ..RATINGS
+        };
+        assert!(matches!(
+            player("X", 24, "ATA", &[], broken),
+            Err(DataError::OutOfRange(120))
+        ));
+    }
+}

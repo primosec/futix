@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.owner_id,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE m.user_id = $1\n        ORDER BY m.joined_at, l.id\n        ",
+  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.owner_id,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE m.user_id = $1\n        ORDER BY m.joined_at, l.id\n        ",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "source_league",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leagues",
+            "name": "source_league"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "owner_id",
         "type_info": "Uuid",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "members!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -76,8 +87,9 @@
       false,
       false,
       false,
+      false,
       null
     ]
   },
-  "hash": "341701ad5be09b14ec3b2a49159e9e4ec854ee282afb2783f6dc4380dc902f6b"
+  "hash": "4b2b1661b47d9d8a8a8b0cbabfcf7ffc99abf9831489344b0250c503c2bd079a"
 }

@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            club_id AS \"club_id!\", name, age, primary_position, alternative_positions,\n            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro\n        FROM players\n        WHERE league_id = $1 AND club_id IS NOT NULL\n        ORDER BY club_id, id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "club_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "age",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "age"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "primary_position",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "primary_position"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "alternative_positions",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "alternative_positions"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "velocidade",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "velocidade"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "finalizacao",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "finalizacao"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "passe",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "passe"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "drible",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "drible"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "defesa",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "defesa"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "fisico",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "fisico"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "goleiro",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "goleiro"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b7f611b92e9c840955db1f6951b6dab1afe8fd539042b110d6d3a21acf6d0c11"
+}

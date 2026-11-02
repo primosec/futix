@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::{
     domain::{account::AccountError, league::LeagueError},
-    services::{accounts::AccountsError, leagues::LeaguesError},
+    services::{accounts::AccountsError, catalog::CatalogError, leagues::LeaguesError},
 };
 
 const PROBLEM_JSON: HeaderValue = HeaderValue::from_static("application/problem+json");
@@ -107,10 +107,20 @@ impl From<LeaguesError> for AppError {
             LeaguesError::NotFound => Self::NotFound,
             LeaguesError::AlreadyMember => Self::Conflict("already_member"),
             LeaguesError::Full => Self::Conflict("league_full"),
-            LeaguesError::CodeExhausted | LeaguesError::Security(_) | LeaguesError::Database(_) => {
-                Self::Internal(error.into())
-            }
+            LeaguesError::UnsupportedLeague => Self::Unprocessable("unsupported_league"),
+            LeaguesError::Setup(_) => Self::Unprocessable("not_enough_clubs"),
+            LeaguesError::CodeExhausted
+            | LeaguesError::Data(_)
+            | LeaguesError::Player(_)
+            | LeaguesError::Security(_)
+            | LeaguesError::Database(_) => Self::Internal(error.into()),
         }
+    }
+}
+
+impl From<CatalogError> for AppError {
+    fn from(error: CatalogError) -> Self {
+        Self::Internal(error.into())
     }
 }
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO leagues (code, name, mode, owner_id)\n        VALUES ($1, $2, $3, $4)\n        RETURNING id\n        ",
+  "query": "\n        INSERT INTO leagues (code, name, mode, source_league, owner_id)\n        VALUES ($1, $2, $3, $4, $5)\n        RETURNING id\n        ",
   "describe": {
     "columns": [
       {
@@ -20,6 +20,7 @@
         "Text",
         "Text",
         "Text",
+        "Text",
         "Uuid"
       ]
     },
@@ -27,5 +28,5 @@
       false
     ]
   },
-  "hash": "160e9031fcfce50536f85d3514d535684159c941d07c669e69b68cafd5da5aaa"
+  "hash": "ef5172b6c6f12f26273df3e7e5b8eb891cc4f768da6eb41ed84c738ee45ae978"
 }

@@ -1,4 +1,5 @@
 mod auth;
+mod catalog;
 mod invites;
 mod leagues;
 
@@ -19,4 +20,6 @@ pub fn router() -> Router<AppState> {
         .route("/leagues", get(leagues::list).post(leagues::create))
         .route("/leagues/join", post(leagues::join))
         .route("/leagues/{id}", get(leagues::show))
+        .route("/leagues/{id}/clubs", get(leagues::clubs))
+        .route("/catalog/leagues", get(catalog::leagues))
 }

@@ -83,6 +83,11 @@ impl Progress {
         self.academy_seasons > 0
     }
 
+    #[must_use]
+    pub const fn academy_seasons(&self) -> u8 {
+        self.academy_seasons
+    }
+
     pub const fn start_season(&mut self) {
         self.academy_seasons = self.academy_seasons.saturating_sub(1);
     }

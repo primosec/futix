@@ -280,19 +280,12 @@ impl Roster {
 
     #[must_use]
     pub fn neediest_position(&self, formation: Formation) -> Option<Position> {
-        let slots = formation.slots();
-        Position::ALL
-            .into_iter()
-            .filter(|position| slots.contains(position))
-            .min_by_key(|position| {
-                let needed = slots.iter().filter(|slot| *slot == position).count();
-                let covering = self
-                    .players
-                    .iter()
-                    .filter(|player| player.squad.player.positions().contains(*position))
-                    .count();
-                i64::try_from(covering).unwrap_or(i64::MAX) - i64::try_from(needed).unwrap_or(0)
-            })
+        let players: Vec<&Player> = self
+            .players
+            .iter()
+            .map(|player| &player.squad.player)
+            .collect();
+        neediest_position(&players, formation)
     }
 
     pub fn promote(&mut self, prospect: RosterPlayer) -> Vec<RosterPlayer> {
@@ -341,6 +334,22 @@ impl Roster {
             other != index && player.squad.player.positions().contains(position)
         })
     }
+}
+
+#[must_use]
+pub fn neediest_position(players: &[&Player], formation: Formation) -> Option<Position> {
+    let slots = formation.slots();
+    Position::ALL
+        .into_iter()
+        .filter(|position| slots.contains(position))
+        .min_by_key(|position| {
+            let needed = slots.iter().filter(|slot| *slot == position).count();
+            let covering = players
+                .iter()
+                .filter(|player| player.positions().contains(*position))
+                .count();
+            i64::try_from(covering).unwrap_or(i64::MAX) - i64::try_from(needed).unwrap_or(0)
+        })
 }
 
 fn readiness(player: &SquadPlayer, slot: Position) -> u8 {

@@ -9,6 +9,7 @@ pub struct LeagueRow {
     pub code: String,
     pub name: String,
     pub mode: String,
+    pub source_league: String,
     pub owner_id: Uuid,
     pub members: i64,
 }
@@ -18,17 +19,19 @@ pub async fn insert(
     code: &str,
     name: &str,
     mode: &str,
+    source_league: &str,
     owner_id: Uuid,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
-        INSERT INTO leagues (code, name, mode, owner_id)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO leagues (code, name, mode, source_league, owner_id)
+        VALUES ($1, $2, $3, $4, $5)
         RETURNING id
         "#,
         code,
         name,
         mode,
+        source_league,
         owner_id,
     )
     .fetch_one(connection)
@@ -88,6 +91,7 @@ pub async fn find_for_member(
             l.code,
             l.name,
             l.mode,
+            l.source_league,
             l.owner_id,
             (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!"
         FROM leagues l
@@ -113,6 +117,7 @@ pub async fn list_for_member(
             l.code,
             l.name,
             l.mode,
+            l.source_league,
             l.owner_id,
             (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!"
         FROM leagues l

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO players (\n                league_id, club_id, catalog_player_id, name, age, primary_position, alternative_positions,\n                velocidade, finalizacao, passe, drible, defesa, fisico, goleiro, ceiling, academy_seasons\n            )\n            SELECT\n                $1, club_id, catalog_player_id, name, age, primary_position,\n                COALESCE(string_to_array(NULLIF(alternatives, ''), ','), '{}'),\n                velocidade, finalizacao, passe, drible, defesa, fisico, goleiro, ceiling, academy_seasons\n            FROM UNNEST(\n                $2::uuid[], $3::uuid[], $4::text[], $5::int2[], $6::text[], $7::text[],\n                $8::int2[], $9::int2[], $10::int2[], $11::int2[], $12::int2[], $13::int2[], $14::int2[],\n                $15::int2[], $16::int2[]\n            ) AS input (\n                club_id, catalog_player_id, name, age, primary_position, alternatives,\n                velocidade, finalizacao, passe, drible, defesa, fisico, goleiro, ceiling, academy_seasons\n            )\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "Int2Array",
+        "TextArray",
+        "TextArray",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "edd5fd8992a65e30e8621b80d6fffbefaf2e5b077dd2d410c377c8b07cea6809"
+}

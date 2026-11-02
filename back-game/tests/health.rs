@@ -64,6 +64,10 @@ async fn unknown_route_returns_problem_not_found() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(headers[header::CONTENT_TYPE], "application/problem+json");
     assert_eq!(body["code"], "not_found");
+    assert_eq!(
+        body["request_id"].as_str(),
+        headers["x-request-id"].to_str().ok()
+    );
 }
 
 #[tokio::test]
