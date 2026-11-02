@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
@@ -12,13 +13,15 @@ pub struct LeagueRow {
     pub source_league: String,
     pub status: String,
     pub owner_id: Uuid,
+    pub preparation_started_at: Option<DateTime<Utc>>,
+    pub season_starts_at: Option<DateTime<Utc>>,
     pub members: i64,
     pub first_clubs: i64,
     pub second_clubs: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupLock {
+pub struct LeagueLock {
     pub owner_id: Uuid,
     pub status: String,
     pub mode: String,
@@ -104,6 +107,8 @@ pub async fn find_for_member(
             l.source_league,
             l.status,
             l.owner_id,
+            l.preparation_started_at,
+            l.season_starts_at,
             (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!",
             (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS "first_clubs!",
             (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS "second_clubs!"
@@ -133,6 +138,8 @@ pub async fn list_for_member(
             l.source_league,
             l.status,
             l.owner_id,
+            l.preparation_started_at,
+            l.season_starts_at,
             (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!",
             (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS "first_clubs!",
             (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS "second_clubs!"
@@ -147,15 +154,49 @@ pub async fn list_for_member(
     .await
 }
 
-pub async fn lock_for_setup(
+pub async fn lock(
     connection: &mut PgConnection,
     league_id: Uuid,
-) -> Result<Option<SetupLock>, sqlx::Error> {
+) -> Result<Option<LeagueLock>, sqlx::Error> {
     sqlx::query_as!(
-        SetupLock,
+        LeagueLock,
         "SELECT owner_id, status, mode FROM leagues WHERE id = $1 FOR UPDATE",
         league_id,
     )
     .fetch_optional(connection)
     .await
+}
+
+pub async fn lock_shared(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+) -> Result<Option<LeagueLock>, sqlx::Error> {
+    sqlx::query_as!(
+        LeagueLock,
+        "SELECT owner_id, status, mode FROM leagues WHERE id = $1 FOR SHARE",
+        league_id,
+    )
+    .fetch_optional(connection)
+    .await
+}
+
+pub async fn start_preparation(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    started_at: DateTime<Utc>,
+    season_starts_at: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        UPDATE leagues
+        SET status = 'preparation', preparation_started_at = $2, season_starts_at = $3
+        WHERE id = $1 AND status = 'setup'
+        "#,
+        league_id,
+        started_at,
+        season_starts_at,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected() == 1)
 }

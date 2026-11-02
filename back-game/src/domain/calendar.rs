@@ -1,5 +1,10 @@
+use chrono::{DateTime, Datelike, Days, TimeZone, Utc};
+use chrono_tz::Tz;
+
 pub const LEAGUE_DAYS_PER_WEEK: usize = 6;
 pub const PREPARATION_DAYS: usize = 7;
+pub const GAME_TIME_ZONE: Tz = chrono_tz::America::Sao_Paulo;
+pub const MATCH_HOUR: u32 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Weekday {
@@ -25,6 +30,42 @@ impl Weekday {
             Self::Sunday => Self::Monday,
         }
     }
+
+    const fn days_from_monday(self) -> u32 {
+        match self {
+            Self::Monday => 0,
+            Self::Tuesday => 1,
+            Self::Wednesday => 2,
+            Self::Thursday => 3,
+            Self::Friday => 4,
+            Self::Saturday => 5,
+            Self::Sunday => 6,
+        }
+    }
+}
+
+#[must_use]
+pub fn opening_weekday(league_rounds: usize) -> Option<Weekday> {
+    season(league_rounds, 0)
+        .into_iter()
+        .find(|day| matches!(day.matchday, Matchday::League(_)))
+        .map(|day| day.weekday)
+}
+
+#[must_use]
+pub fn season_start(preparation_start: DateTime<Utc>, opening: Weekday) -> Option<DateTime<Utc>> {
+    let first_day = preparation_start
+        .with_timezone(&GAME_TIME_ZONE)
+        .date_naive();
+    let earliest = first_day.checked_add_days(Days::new(u64::try_from(PREPARATION_DAYS).ok()?))?;
+    let wait = (7 + opening.days_from_monday() - earliest.weekday().num_days_from_monday()) % 7;
+    let kickoff = earliest
+        .checked_add_days(Days::new(u64::from(wait)))?
+        .and_hms_opt(MATCH_HOUR, 0, 0)?;
+    GAME_TIME_ZONE
+        .from_local_datetime(&kickoff)
+        .earliest()
+        .map(|local| local.with_timezone(&Utc))
 }
 
 #[must_use]
@@ -114,7 +155,13 @@ pub fn season(league_rounds: usize, cup_stages: usize) -> Vec<Day> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Day, Matchday, Weekday, preparation, season};
+    use chrono::{DateTime, Utc};
+
+    use super::{Day, Matchday, Weekday, opening_weekday, preparation, season, season_start};
+
+    fn utc(raw: &str) -> DateTime<Utc> {
+        raw.parse().expect("valid timestamp")
+    }
 
     fn league_rounds(days: &[Day]) -> Vec<usize> {
         days.iter()
@@ -215,5 +262,49 @@ mod tests {
             .collect();
         assert_eq!(stages, vec![0, 1, 2]);
         assert_eq!(league_rounds(&days).len(), 6);
+    }
+
+    #[test]
+    fn twenty_clubs_open_on_friday_and_eighteen_on_wednesday() {
+        assert_eq!(opening_weekday(38), Some(Weekday::Friday));
+        assert_eq!(opening_weekday(34), Some(Weekday::Wednesday));
+        assert_eq!(opening_weekday(0), None);
+    }
+
+    #[test]
+    fn the_season_starts_on_the_opening_weekday_after_a_full_preparation_week() {
+        let tuesday = utc("2026-11-03T13:00:00Z");
+        assert_eq!(
+            season_start(tuesday, Weekday::Friday),
+            Some(utc("2026-11-13T23:00:00Z"))
+        );
+        let thursday = utc("2026-11-05T15:00:00Z");
+        assert_eq!(
+            season_start(thursday, Weekday::Friday),
+            Some(utc("2026-11-13T23:00:00Z"))
+        );
+        let friday_morning = utc("2026-11-06T12:00:00Z");
+        assert_eq!(
+            season_start(friday_morning, Weekday::Friday),
+            Some(utc("2026-11-13T23:00:00Z"))
+        );
+        assert_eq!(
+            season_start(tuesday, Weekday::Wednesday),
+            Some(utc("2026-11-11T23:00:00Z"))
+        );
+    }
+
+    #[test]
+    fn the_preparation_counts_days_in_brasilia_time() {
+        let friday_night_in_brasilia = utc("2026-11-07T02:30:00Z");
+        assert_eq!(
+            season_start(friday_night_in_brasilia, Weekday::Friday),
+            Some(utc("2026-11-13T23:00:00Z"))
+        );
+        let saturday_in_brasilia = utc("2026-11-07T03:30:00Z");
+        assert_eq!(
+            season_start(saturday_in_brasilia, Weekday::Friday),
+            Some(utc("2026-11-20T23:00:00Z"))
+        );
     }
 }

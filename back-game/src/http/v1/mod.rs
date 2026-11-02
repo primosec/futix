@@ -3,30 +3,34 @@ mod catalog;
 mod clubs;
 mod invites;
 mod leagues;
+mod players;
+mod types;
 
-use axum::{
-    Router,
-    routing::{get, post},
-};
+use utoipa_axum::{router::OpenApiRouter, routes};
+use uuid::Uuid;
 
-use crate::state::AppState;
+use crate::{error::AppError, state::AppState};
 
-pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/auth/register", post(auth::register))
-        .route("/auth/login", post(auth::login))
-        .route("/auth/logout", post(auth::logout))
-        .route("/me", get(auth::me))
-        .route("/invites", post(invites::create))
-        .route("/catalog/leagues", get(catalog::leagues))
-        .route("/catalog/leagues/{league}/teams", get(catalog::teams))
-        .route("/leagues", get(leagues::list).post(leagues::create))
-        .route("/leagues/join", post(leagues::join))
-        .route("/leagues/{id}", get(leagues::show))
-        .route("/leagues/{id}/clubs", get(clubs::list).post(clubs::add))
-        .route(
-            "/leagues/{id}/clubs/{club_id}",
-            get(clubs::show).put(clubs::replace),
-        )
-        .route("/leagues/{id}/clubs/{club_id}/claim", post(clubs::claim))
+pub fn router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(auth::register))
+        .routes(routes!(auth::login))
+        .routes(routes!(auth::logout))
+        .routes(routes!(auth::me))
+        .routes(routes!(invites::create))
+        .routes(routes!(catalog::leagues))
+        .routes(routes!(catalog::teams))
+        .routes(routes!(leagues::list, leagues::create))
+        .routes(routes!(leagues::join))
+        .routes(routes!(leagues::show))
+        .routes(routes!(leagues::start_preparation))
+        .routes(routes!(clubs::list, clubs::add))
+        .routes(routes!(clubs::show, clubs::replace))
+        .routes(routes!(clubs::claim))
+        .routes(routes!(players::list))
+        .routes(routes!(players::release))
+}
+
+fn path_id(raw: &str) -> Result<Uuid, AppError> {
+    Uuid::parse_str(raw).map_err(|_| AppError::NotFound)
 }

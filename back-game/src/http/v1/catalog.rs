@@ -3,15 +3,16 @@ use axum::{
     extract::{Path, State},
 };
 use serde::Serialize;
+use utoipa::ToSchema;
 
 use crate::{
-    error::AppError,
+    error::{AppError, Problem},
     http::session::Authenticated,
     services::catalog::{self, CatalogTeam, SourceLeague},
     state::AppState,
 };
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub(super) struct SourceLeagueResponse {
     name: String,
     second_division: Option<&'static str>,
@@ -34,12 +35,12 @@ impl From<SourceLeague> for SourceLeagueResponse {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub(super) struct SourceLeagueListResponse {
     leagues: Vec<SourceLeagueResponse>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub(super) struct TeamResponse {
     name: String,
     players: usize,
@@ -56,11 +57,22 @@ impl From<CatalogTeam> for TeamResponse {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub(super) struct TeamListResponse {
     teams: Vec<TeamResponse>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/catalog/leagues",
+    operation_id = "list_catalog_leagues",
+    tag = "catalog",
+    security(("session" = [])),
+    responses(
+        (status = OK, description = "Catalog leagues, with how many clubs each division would miss as the source league", body = SourceLeagueListResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn leagues(
     State(state): State<AppState>,
     Authenticated(_user): Authenticated,
@@ -74,6 +86,19 @@ pub(super) async fn leagues(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/catalog/leagues/{league}/teams",
+    operation_id = "list_catalog_teams",
+    tag = "catalog",
+    security(("session" = [])),
+    params(("league" = String, Path, description = "League name as in the catalog")),
+    responses(
+        (status = OK, description = "Teams of the league, strongest first", body = TeamListResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn teams(
     State(state): State<AppState>,
     Authenticated(_user): Authenticated,

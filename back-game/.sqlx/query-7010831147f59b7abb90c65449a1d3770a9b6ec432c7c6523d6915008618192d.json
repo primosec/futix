@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.status,\n            l.owner_id,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS \"first_clubs!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS \"second_clubs!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE l.id = $1 AND m.user_id = $2\n        ",
+  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.status,\n            l.owner_id,\n            l.preparation_started_at,\n            l.season_starts_at,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS \"first_clubs!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS \"second_clubs!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE l.id = $1 AND m.user_id = $2\n        ",
   "describe": {
     "columns": [
       {
@@ -82,18 +82,40 @@
       },
       {
         "ordinal": 7,
+        "name": "preparation_started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "leagues",
+            "name": "preparation_started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "season_starts_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "leagues",
+            "name": "season_starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "members!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "first_clubs!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "second_clubs!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -113,10 +135,12 @@
       false,
       false,
       false,
+      true,
+      true,
       null,
       null,
       null
     ]
   },
-  "hash": "fc15acf34d83d7666b00aa53616cc626ba8467d39cd646cb66abe729b270568a"
+  "hash": "7010831147f59b7abb90c65449a1d3770a9b6ec432c7c6523d6915008618192d"
 }

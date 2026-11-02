@@ -1,0 +1,44 @@
+use utoipa::{
+    Modify, OpenApi,
+    openapi::{
+        self,
+        security::{ApiKey, ApiKeyValue, SecurityScheme},
+    },
+};
+
+use super::session::SESSION_COOKIE;
+
+pub const SESSION_SCHEME: &str = "session";
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Game-Fut API",
+        description = "Football manager played with friends. Errors use application/problem+json (RFC 9457) with a stable `code` and the `request_id` of the request."
+    ),
+    modifiers(&SessionCookie),
+    tags(
+        (name = "health", description = "Liveness and readiness"),
+        (name = "auth", description = "Registration by invite, login and session"),
+        (name = "invites", description = "Invites created by administrators"),
+        (name = "catalog", description = "Leagues and teams of the player catalog"),
+        (name = "leagues", description = "Leagues, membership and the preparation week"),
+        (name = "clubs", description = "Clubs of a league: claim, replace and complete divisions"),
+        (name = "players", description = "Squads and releases"),
+    )
+)]
+pub(super) struct ApiDoc;
+
+struct SessionCookie;
+
+impl Modify for SessionCookie {
+    fn modify(&self, api: &mut openapi::OpenApi) {
+        api.info.license = None;
+        api.components
+            .get_or_insert_with(openapi::Components::new)
+            .add_security_scheme(
+                SESSION_SCHEME,
+                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(SESSION_COOKIE))),
+            );
+    }
+}

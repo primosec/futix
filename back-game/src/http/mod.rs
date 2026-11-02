@@ -1,4 +1,5 @@
 mod health;
+mod openapi;
 pub mod session;
 mod v1;
 
@@ -11,7 +12,6 @@ use axum::{
     http::{Request, StatusCode, header},
     middleware::{self, Next},
     response::Response,
-    routing::get,
 };
 use serde_json::Value;
 use tower_http::{
@@ -21,6 +21,8 @@ use tower_http::{
     trace::{DefaultOnResponse, TraceLayer},
 };
 use tracing::{Level, Span};
+use utoipa::OpenApi;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{error::AppError, state::AppState};
 
@@ -30,11 +32,14 @@ const REQUEST_ID_HEADER: &str = "x-request-id";
 const PROBLEM_JSON: &str = "application/problem+json";
 const PROBLEM_BODY_LIMIT: usize = 16 * 1024;
 
+#[must_use]
+pub fn api_spec() -> utoipa::openapi::OpenApi {
+    api().into_openapi()
+}
+
 pub fn router(state: AppState) -> Router {
-    Router::new()
-        .route("/healthz", get(health::liveness))
-        .route("/readyz", get(health::readiness))
-        .nest("/v1", v1::router())
+    let (routes, _) = api().split_for_parts();
+    routes
         .fallback(not_found)
         .with_state(state)
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
@@ -51,6 +56,13 @@ pub fn router(state: AppState) -> Router {
         )
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+}
+
+fn api() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(openapi::ApiDoc::openapi())
+        .routes(routes!(health::liveness))
+        .routes(routes!(health::readiness))
+        .nest("/v1", v1::router())
 }
 
 fn make_span<B>(request: &Request<B>) -> Span {

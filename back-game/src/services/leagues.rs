@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
 use rand::rngs::ChaCha8Rng;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{
@@ -13,6 +14,7 @@ use crate::{
     domain::{
         league::{ClubMode, LeagueCode, LeagueError, LeagueName, LeagueStatus},
         player::{Player, PlayerError},
+        roster::ReleaseError,
         setup::{self, Candidate, DIVISION_CLUBS},
     },
     repositories::{
@@ -59,6 +61,16 @@ pub enum LeaguesError {
     DivisionFull,
     #[error("the team is not in the catalog")]
     UnknownTeam,
+    #[error("both divisions need all their clubs")]
+    DivisionsIncomplete,
+    #[error("only the coach of the club can do this")]
+    NotCoach,
+    #[error("the league is not in its preparation week")]
+    NotInPreparation,
+    #[error(transparent)]
+    Release(#[from] ReleaseError),
+    #[error("the season start could not be scheduled")]
+    Schedule,
     #[error("could not find a free league code")]
     CodeExhausted,
     #[error(transparent)]
@@ -79,6 +91,8 @@ pub struct League {
     pub mode: ClubMode,
     pub source_league: String,
     pub status: LeagueStatus,
+    pub preparation_started_at: Option<DateTime<Utc>>,
+    pub season_starts_at: Option<DateTime<Utc>>,
     pub is_owner: bool,
     pub members: i64,
     pub missing_first: i64,
@@ -95,6 +109,8 @@ impl League {
             mode: ClubMode::parse(&row.mode)?,
             source_league: row.source_league,
             status: LeagueStatus::parse(&row.status)?,
+            preparation_started_at: row.preparation_started_at,
+            season_starts_at: row.season_starts_at,
             is_owner: row.owner_id == viewer,
             members: row.members,
             missing_first: (full - row.first_clubs).max(0),
@@ -267,6 +283,23 @@ pub async fn join(
     transaction.commit().await?;
     tracing::info!(league_id = %id, "user joined a league");
     find(pool, user, id).await
+}
+
+pub(super) async fn lock_setup(
+    connection: &mut PgConnection,
+    owner: &CurrentUser,
+    league_id: Uuid,
+) -> Result<(), LeaguesError> {
+    let lock = leagues::lock(connection, league_id)
+        .await?
+        .ok_or(LeaguesError::NotFound)?;
+    if lock.owner_id != owner.id {
+        return Err(LeaguesError::NotOwner);
+    }
+    if LeagueStatus::parse(&lock.status)? != LeagueStatus::Setup {
+        return Err(LeaguesError::NotInSetup);
+    }
+    Ok(())
 }
 
 pub async fn find(pool: &PgPool, user: &CurrentUser, id: Uuid) -> Result<League, LeaguesError> {

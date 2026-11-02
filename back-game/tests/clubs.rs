@@ -328,10 +328,15 @@ async fn base_leagues_keep_the_generated_squad_when_a_club_is_swapped() {
 #[tokio::test]
 async fn clubs_cannot_change_once_the_setup_is_over() {
     let (db, app, owner, league) = german("real").await;
-    sqlx::query("UPDATE leagues SET status = 'preparation'")
-        .execute(&db.pool)
-        .await
-        .expect("start the preparation");
+    let started = send(
+        &app,
+        Method::POST,
+        &format!("/v1/leagues/{}/preparation", league.id),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.body);
     let target = club_id(&app, &owner, &league, "B 18").await;
     let reply = replace(
         &app,

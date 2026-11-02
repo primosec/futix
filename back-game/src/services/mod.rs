@@ -3,5 +3,7 @@ pub mod catalog;
 pub mod clubs;
 pub mod convert;
 pub mod leagues;
+pub mod players;
+pub mod preparation;
 pub mod squads;
 pub mod throttle;

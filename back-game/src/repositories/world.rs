@@ -46,6 +46,23 @@ pub struct ClubLock {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerRow {
+    pub id: Uuid,
+    pub club_id: Uuid,
+    pub name: String,
+    pub age: i16,
+    pub primary_position: String,
+    pub alternative_positions: Vec<String>,
+    pub ratings: Ratings,
+    pub condition: i16,
+    pub injured_for: i16,
+    pub ceiling: i16,
+    pub xp: i32,
+    pub idle_matches: i16,
+    pub academy_seasons: i16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SquadRow {
     pub club_id: Uuid,
     pub name: String,
@@ -253,6 +270,100 @@ pub async fn squads(
             },
         })
         .collect())
+}
+
+pub async fn club_players(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    club_ids: &[Uuid],
+) -> Result<Vec<PlayerRow>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT
+            id, club_id AS "club_id!", name, age, primary_position, alternative_positions,
+            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
+            condition, injured_for, ceiling, xp, idle_matches, academy_seasons
+        FROM players
+        WHERE league_id = $1 AND club_id = ANY($2)
+        ORDER BY club_id, id
+        "#,
+        league_id,
+        club_ids,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| PlayerRow {
+            id: row.id,
+            club_id: row.club_id,
+            name: row.name,
+            age: row.age,
+            primary_position: row.primary_position,
+            alternative_positions: row.alternative_positions,
+            ratings: Ratings {
+                velocidade: row.velocidade,
+                finalizacao: row.finalizacao,
+                passe: row.passe,
+                drible: row.drible,
+                defesa: row.defesa,
+                fisico: row.fisico,
+                goleiro: row.goleiro,
+            },
+            condition: row.condition,
+            injured_for: row.injured_for,
+            ceiling: row.ceiling,
+            xp: row.xp,
+            idle_matches: row.idle_matches,
+            academy_seasons: row.academy_seasons,
+        })
+        .collect())
+}
+
+pub async fn release_players(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    player_ids: &[Uuid],
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        UPDATE players SET club_id = NULL, updated_at = now()
+        WHERE league_id = $1 AND id = ANY($2) AND club_id IS NOT NULL
+        "#,
+        league_id,
+        player_ids,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn find_club(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    club_id: Uuid,
+) -> Result<Option<ClubLock>, sqlx::Error> {
+    sqlx::query_as!(
+        ClubLock,
+        "SELECT id, division, coach_id FROM clubs WHERE league_id = $1 AND id = $2",
+        league_id,
+        club_id,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+pub async fn lock_clubs(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+) -> Result<Vec<ClubLock>, sqlx::Error> {
+    sqlx::query_as!(
+        ClubLock,
+        "SELECT id, division, coach_id FROM clubs WHERE league_id = $1 ORDER BY id FOR UPDATE",
+        league_id,
+    )
+    .fetch_all(connection)
+    .await
 }
 
 pub async fn lock_club(

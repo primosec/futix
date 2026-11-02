@@ -57,6 +57,16 @@ pub enum SquadError {
     Full,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReleaseError {
+    #[error("the player is not in the squad")]
+    NotInSquad(PlayerId),
+    #[error("the squad cannot have fewer than {MIN_SQUAD} players")]
+    BelowMinimum,
+    #[error("no one left in the squad plays {0:?}")]
+    LastAtPosition(Position),
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Roster {
     players: Vec<RosterPlayer>,
@@ -324,6 +334,36 @@ impl Roster {
         lowest(true).or_else(|| lowest(false))
     }
 
+    pub fn release(&mut self, ids: &[PlayerId]) -> Result<Vec<RosterPlayer>, ReleaseError> {
+        if let Some(missing) = ids
+            .iter()
+            .find(|id| !self.players.iter().any(|player| player.squad.id == **id))
+        {
+            return Err(ReleaseError::NotInSquad(*missing));
+        }
+        let (leaving, staying): (Vec<RosterPlayer>, Vec<RosterPlayer>) = self
+            .players
+            .iter()
+            .cloned()
+            .partition(|player| ids.contains(&player.squad.id));
+        if staying.len() < MIN_SQUAD {
+            return Err(ReleaseError::BelowMinimum);
+        }
+        if let Some(uncovered) = leaving
+            .iter()
+            .map(|player| player.squad.player.positions().primary())
+            .find(|position| {
+                !staying
+                    .iter()
+                    .any(|player| player.squad.player.positions().contains(*position))
+            })
+        {
+            return Err(ReleaseError::LastAtPosition(uncovered));
+        }
+        self.players = staying;
+        Ok(leaving)
+    }
+
     #[must_use]
     pub fn can_release(&self, index: usize) -> bool {
         let Some(leaving) = self.players.get(index) else {
@@ -392,7 +432,9 @@ mod tests {
     use rand::{SeedableRng, rngs::ChaCha8Rng};
     use uuid::Uuid;
 
-    use super::{LineupError, MAX_SQUAD, Role, Roster, RosterPlayer, SquadError};
+    use super::{
+        LineupError, MAX_SQUAD, MIN_SQUAD, ReleaseError, Role, Roster, RosterPlayer, SquadError,
+    };
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
@@ -448,6 +490,77 @@ mod tests {
             roster_player(102, Position::Zag, 70),
         ]);
         Roster::new(players)
+    }
+
+    fn twenty() -> Roster {
+        let mut roster = roster();
+        for (value_id, position) in [
+            (200, Position::Ata),
+            (201, Position::Mc),
+            (202, Position::Zag),
+            (203, Position::Md),
+            (204, Position::Ld),
+            (205, Position::Me),
+        ] {
+            roster
+                .sign(roster_player(value_id, position, 65))
+                .expect("room in the squad");
+        }
+        roster
+    }
+
+    #[test]
+    fn released_players_leave_and_the_rest_stays() {
+        let mut roster = twenty();
+        assert_eq!(roster.len(), 20);
+        let leaving = roster.release(&[id(200), id(202)]).expect("valid release");
+        assert_eq!(
+            leaving
+                .iter()
+                .map(|player| player.squad.id)
+                .collect::<Vec<_>>(),
+            vec![id(200), id(202)]
+        );
+        assert_eq!(roster.len(), 18);
+        assert!(
+            roster
+                .players()
+                .iter()
+                .all(|player| player.squad.id != id(200))
+        );
+    }
+
+    #[test]
+    fn a_release_keeps_the_minimum_and_only_takes_players_of_the_squad() {
+        let mut roster = twenty();
+        assert_eq!(
+            roster.release(&[id(999)]),
+            Err(ReleaseError::NotInSquad(id(999)))
+        );
+        let six = [id(200), id(201), id(202), id(203), id(204), id(205)];
+        assert_eq!(roster.release(&six), Err(ReleaseError::BelowMinimum));
+        assert_eq!(roster.len(), 20);
+        let five = six.get(..5).expect("five ids");
+        assert!(roster.release(five).is_ok());
+        assert_eq!(roster.len(), MIN_SQUAD);
+    }
+
+    #[test]
+    fn a_release_never_leaves_a_position_without_cover() {
+        let mut roster = twenty();
+        let keepers: Vec<PlayerId> = roster
+            .players()
+            .iter()
+            .filter(|player| player.squad.player.positions().primary() == Position::Gol)
+            .map(|player| player.squad.id)
+            .collect();
+        assert_eq!(keepers.len(), 2);
+        assert_eq!(
+            roster.release(&keepers),
+            Err(ReleaseError::LastAtPosition(Position::Gol))
+        );
+        assert_eq!(roster.len(), 20);
+        assert!(roster.release(&[id(100)]).is_ok());
     }
 
     fn report_with(appearances: Vec<Appearance>, events: Vec<MatchEvent>) -> MatchReport {

@@ -1,11 +1,15 @@
 use crate::{
     domain::{
         attributes::Attributes,
-        player::{Player, PlayerError, Positions},
+        condition::Condition,
+        player::{Player, PlayerError, PlayerId, Positions},
         position::Position,
+        progression::Progress,
         rating::Rating,
+        roster::RosterPlayer,
+        team::SquadPlayer,
     },
-    repositories::Ratings,
+    repositories::{Ratings, world::PlayerRow},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -48,6 +52,33 @@ pub fn player(
     )?)
 }
 
+pub fn roster_player(row: &PlayerRow) -> Result<RosterPlayer, DataError> {
+    let player = player(
+        &row.name,
+        row.age,
+        &row.primary_position,
+        &row.alternative_positions,
+        row.ratings,
+    )?;
+    let condition = Condition::new(small(row.condition)?)
+        .map_err(|_| DataError::OutOfRange(i64::from(row.condition)))?;
+    let progress = Progress::restore(
+        rating(row.ceiling)?,
+        small(row.xp)?,
+        small(row.idle_matches)?,
+        small(row.academy_seasons)?,
+    );
+    Ok(RosterPlayer {
+        squad: SquadPlayer {
+            id: PlayerId::new(row.id),
+            player,
+            condition,
+        },
+        progress,
+        injured_for: small(row.injured_for)?,
+    })
+}
+
 #[must_use]
 pub fn ratings(attributes: &Attributes) -> Ratings {
     Ratings {
@@ -76,6 +107,11 @@ pub fn position_codes(player: &Player) -> (String, Vec<String>) {
 
 fn position(code: &str) -> Result<Position, DataError> {
     Position::from_code(code).ok_or_else(|| DataError::UnknownPosition(code.to_owned()))
+}
+
+fn small<T: TryFrom<i64>>(value: impl Into<i64>) -> Result<T, DataError> {
+    let value = value.into();
+    T::try_from(value).map_err(|_| DataError::OutOfRange(value))
 }
 
 fn rating(value: i16) -> Result<Rating, DataError> {

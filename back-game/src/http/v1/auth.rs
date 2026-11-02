@@ -6,38 +6,45 @@ use axum::{
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::types::RoleName;
 use crate::{
     domain::account::{DisplayName, Email, Password},
-    error::AppError,
+    error::{AppError, Problem},
     http::session::{Authenticated, JsonBody, cleared_cookie, session_cookie, session_token},
     services::accounts::{self, CurrentUser, Registration, SignedIn},
     state::AppState,
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RegisterRequest {
+    #[schema(value_type = String)]
     invite: SecretString,
+    #[schema(example = "tecnico@exemplo.com")]
     email: String,
+    #[schema(min_length = 2, max_length = 30)]
     display_name: String,
+    #[schema(value_type = String, format = Password, min_length = 10, max_length = 128)]
     password: SecretString,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct LoginRequest {
     email: String,
+    #[schema(value_type = String, format = Password)]
     password: SecretString,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub(super) struct UserResponse {
     id: Uuid,
     email: String,
     display_name: String,
-    role: &'static str,
+    role: RoleName,
 }
 
 impl From<CurrentUser> for UserResponse {
@@ -46,11 +53,23 @@ impl From<CurrentUser> for UserResponse {
             id: user.id,
             email: user.email,
             display_name: user.display_name,
-            role: user.role.as_str(),
+            role: user.role.into(),
         }
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/register",
+    tag = "auth",
+    request_body = RegisterRequest,
+    responses(
+        (status = CREATED, description = "Registered and signed in", body = UserResponse,
+            headers(("set-cookie" = String, description = "Session cookie"))),
+        (status = CONFLICT, description = "email_taken", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "invalid_invite, invalid_email, password_too_short, password_too_long, invalid_display_name, invalid_request", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn register(
     State(state): State<AppState>,
     JsonBody(body): JsonBody<RegisterRequest>,
@@ -65,6 +84,19 @@ pub(super) async fn register(
     signed_in_response(StatusCode::CREATED, signed_in)
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/login",
+    tag = "auth",
+    request_body = LoginRequest,
+    responses(
+        (status = OK, description = "Signed in", body = UserResponse,
+            headers(("set-cookie" = String, description = "Session cookie"))),
+        (status = UNAUTHORIZED, description = "invalid_credentials", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "invalid_request", body = Problem, content_type = "application/problem+json"),
+        (status = TOO_MANY_REQUESTS, description = "too_many_requests: five failures lock the email for 15 minutes", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn login(
     State(state): State<AppState>,
     JsonBody(body): JsonBody<LoginRequest>,
@@ -73,6 +105,15 @@ pub(super) async fn login(
     signed_in_response(StatusCode::OK, signed_in)
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/logout",
+    tag = "auth",
+    responses(
+        (status = NO_CONTENT, description = "Signed out; the session cookie is cleared",
+            headers(("set-cookie" = String, description = "Expired session cookie"))),
+    )
+)]
 pub(super) async fn logout(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -88,6 +129,17 @@ pub(super) async fn logout(
 }
 
 #[allow(clippy::unused_async, reason = "axum handlers must be async")]
+#[utoipa::path(
+    get,
+    path = "/me",
+    operation_id = "get_me",
+    tag = "auth",
+    security(("session" = [])),
+    responses(
+        (status = OK, description = "The signed in user", body = UserResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn me(Authenticated(user): Authenticated) -> Json<UserResponse> {
     Json(user.into())
 }

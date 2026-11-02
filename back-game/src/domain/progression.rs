@@ -59,6 +59,16 @@ impl Progress {
         }
     }
 
+    #[must_use]
+    pub const fn restore(ceiling: Rating, xp: u16, idle_matches: u8, academy_seasons: u8) -> Self {
+        Self {
+            ceiling,
+            xp,
+            idle_matches,
+            academy_seasons,
+        }
+    }
+
     pub fn rolled_for(player: &Player, rng: &mut impl Rng) -> Self {
         Self::new(roll_ceiling(player.overall(), rng))
     }

@@ -3,14 +3,31 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde_json::json;
+use serde::Serialize;
+use utoipa::ToSchema;
 
 use crate::{
-    domain::{account::AccountError, league::LeagueError},
+    domain::{account::AccountError, league::LeagueError, roster::ReleaseError},
     services::{accounts::AccountsError, catalog::CatalogError, leagues::LeaguesError},
 };
 
 const PROBLEM_JSON: HeaderValue = HeaderValue::from_static("application/problem+json");
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Problem {
+    #[serde(rename = "type")]
+    #[schema(example = "about:blank")]
+    kind: &'static str,
+    #[schema(example = "Conflict")]
+    title: &'static str,
+    #[schema(example = 409)]
+    status: u16,
+    #[schema(example = "league_not_in_setup")]
+    code: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = String, required = true)]
+    request_id: Option<String>,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -109,7 +126,7 @@ impl From<LeaguesError> for AppError {
             LeaguesError::AlreadyMember => Self::Conflict("already_member"),
             LeaguesError::Full => Self::Conflict("league_full"),
             LeaguesError::UnsupportedLeague => Self::Unprocessable("unsupported_league"),
-            LeaguesError::NotOwner => Self::Forbidden,
+            LeaguesError::NotOwner | LeaguesError::NotCoach => Self::Forbidden,
             LeaguesError::NotInSetup => Self::Conflict("league_not_in_setup"),
             LeaguesError::ClubTaken => Self::Conflict("club_taken"),
             LeaguesError::AlreadyHasClub => Self::Conflict("already_has_club"),
@@ -118,7 +135,17 @@ impl From<LeaguesError> for AppError {
             LeaguesError::ClubNameTaken => Self::Conflict("club_name_taken"),
             LeaguesError::DivisionFull => Self::Conflict("division_full"),
             LeaguesError::UnknownTeam => Self::Unprocessable("unknown_team"),
-            LeaguesError::CodeExhausted
+            LeaguesError::DivisionsIncomplete => Self::Conflict("divisions_incomplete"),
+            LeaguesError::NotInPreparation => Self::Conflict("league_not_in_preparation"),
+            LeaguesError::Release(ReleaseError::NotInSquad(_)) => {
+                Self::Unprocessable("player_not_in_club")
+            }
+            LeaguesError::Release(ReleaseError::BelowMinimum) => Self::Conflict("squad_too_small"),
+            LeaguesError::Release(ReleaseError::LastAtPosition(_)) => {
+                Self::Conflict("last_at_position")
+            }
+            LeaguesError::Schedule
+            | LeaguesError::CodeExhausted
             | LeaguesError::Data(_)
             | LeaguesError::Player(_)
             | LeaguesError::Security(_)
@@ -140,12 +167,13 @@ impl IntoResponse for AppError {
         }
 
         let status = self.status();
-        let body = Json(json!({
-            "type": "about:blank",
-            "title": status.canonical_reason().unwrap_or("Error"),
-            "status": status.as_u16(),
-            "code": self.code(),
-        }));
+        let body = Json(Problem {
+            kind: "about:blank",
+            title: status.canonical_reason().unwrap_or("Error"),
+            status: status.as_u16(),
+            code: self.code(),
+            request_id: None,
+        });
 
         let mut response = (status, body).into_response();
         response

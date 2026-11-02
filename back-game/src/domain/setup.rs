@@ -13,6 +13,7 @@ use super::{
 };
 
 pub const DIVISION_CLUBS: usize = 20;
+pub const LEAGUE_ROUNDS: usize = 2 * (DIVISION_CLUBS - 1);
 pub const BASE_SQUAD: usize = 20;
 
 const STARTER_BAND: RangeInclusive<u8> = 64..=72;
@@ -216,9 +217,15 @@ mod tests {
     use rand::{SeedableRng, rngs::ChaCha8Rng};
 
     use super::{
-        BASE_SQUAD, Candidate, DIVISION_CLUBS, base_squads, call_ups, pyramid, split_divisions,
+        BASE_SQUAD, Candidate, DIVISION_CLUBS, LEAGUE_ROUNDS, base_squads, call_ups, pyramid,
+        split_divisions,
     };
-    use crate::domain::{formation::Formation, position::Position};
+    use crate::domain::{fixtures::double_round_robin, formation::Formation, position::Position};
+
+    #[test]
+    fn a_division_plays_every_club_home_and_away() {
+        assert_eq!(double_round_robin(DIVISION_CLUBS).len(), LEAGUE_ROUNDS);
+    }
 
     fn clubs(prefix: &str, count: u32, base: u32) -> Vec<Candidate> {
         (0..count)

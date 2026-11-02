@@ -5,17 +5,17 @@ use uuid::Uuid;
 
 use super::{
     accounts::CurrentUser,
-    leagues::{self, LeaguesError},
+    leagues::{self, LeaguesError, lock_setup},
     squads::{self, PlannedPlayer},
 };
 use crate::{
     domain::{
-        league::{ClubMode, LeagueStatus},
+        league::ClubMode,
         player::Player,
         setup::{self, DIVISION_CLUBS},
     },
     repositories::{
-        self, catalog, leagues as league_rows,
+        self, catalog,
         world::{self, NewClub},
     },
 };
@@ -258,23 +258,6 @@ async fn ensure_new_source(
 ) -> Result<(), LeaguesError> {
     if world::has_source(connection, league_id, &source.league, &source.team).await? {
         return Err(LeaguesError::ClubAlreadyInLeague);
-    }
-    Ok(())
-}
-
-async fn lock_setup(
-    connection: &mut PgConnection,
-    owner: &CurrentUser,
-    league_id: Uuid,
-) -> Result<(), LeaguesError> {
-    let lock = league_rows::lock_for_setup(connection, league_id)
-        .await?
-        .ok_or(LeaguesError::NotFound)?;
-    if lock.owner_id != owner.id {
-        return Err(LeaguesError::NotOwner);
-    }
-    if LeagueStatus::parse(&lock.status)? != LeagueStatus::Setup {
-        return Err(LeaguesError::NotInSetup);
     }
     Ok(())
 }

@@ -4,39 +4,54 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::{
+    path_id,
+    types::{ClubModeName, LeagueStatusName},
+};
 use crate::{
     domain::league::{ClubMode, LeagueCode, LeagueName},
-    error::AppError,
+    error::{AppError, Problem},
     http::session::{Authenticated, JsonBody},
-    services::leagues::{self, League},
+    services::{
+        leagues::{self, League},
+        preparation,
+    },
     state::AppState,
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CreateLeagueRequest {
+    #[schema(min_length = 3, max_length = 40)]
     name: String,
+    #[schema(value_type = ClubModeName)]
     mode: String,
+    #[schema(example = "Premier League")]
     source_league: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct JoinLeagueRequest {
+    #[schema(example = "ABCD-2345")]
     code: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub(super) struct LeagueResponse {
     id: Uuid,
     code: String,
     name: String,
-    mode: &'static str,
+    mode: ClubModeName,
     source_league: String,
-    status: &'static str,
+    status: LeagueStatusName,
+    preparation_started_at: Option<DateTime<Utc>>,
+    season_starts_at: Option<DateTime<Utc>>,
     is_owner: bool,
     members: i64,
     missing_first: i64,
@@ -49,9 +64,11 @@ impl From<League> for LeagueResponse {
             id: league.id,
             code: league.code.as_str().to_owned(),
             name: league.name,
-            mode: league.mode.as_str(),
+            mode: league.mode.into(),
             source_league: league.source_league,
-            status: league.status.as_str(),
+            status: league.status.into(),
+            preparation_started_at: league.preparation_started_at,
+            season_starts_at: league.season_starts_at,
             is_owner: league.is_owner,
             members: league.members,
             missing_first: league.missing_first,
@@ -60,11 +77,22 @@ impl From<League> for LeagueResponse {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 pub(super) struct LeagueListResponse {
     leagues: Vec<LeagueResponse>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/leagues",
+    operation_id = "list_leagues",
+    tag = "leagues",
+    security(("session" = [])),
+    responses(
+        (status = OK, description = "Leagues of the signed in user", body = LeagueListResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn list(
     State(state): State<AppState>,
     Authenticated(user): Authenticated,
@@ -75,6 +103,20 @@ pub(super) async fn list(
     }))
 }
 
+#[utoipa::path(
+    post,
+    path = "/leagues",
+    operation_id = "create_league",
+    tag = "leagues",
+    security(("session" = [])),
+    request_body = CreateLeagueRequest,
+    responses(
+        (status = CREATED, description = "The league is created in setup, with its clubs and squads", body = LeagueResponse,
+            headers(("location" = String, description = "Path of the new league"))),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "invalid_league_name, invalid_mode, unsupported_league, invalid_request", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn create(
     State(state): State<AppState>,
     Authenticated(user): Authenticated,
@@ -93,16 +135,67 @@ pub(super) async fn create(
         .into_response())
 }
 
+#[utoipa::path(
+    get,
+    path = "/leagues/{id}",
+    operation_id = "get_league",
+    tag = "leagues",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "League id")),
+    responses(
+        (status = OK, description = "The league", body = LeagueResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found: unknown league or not a member", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn show(
     State(state): State<AppState>,
     Authenticated(user): Authenticated,
     Path(id): Path<String>,
 ) -> Result<Json<LeagueResponse>, AppError> {
-    let id = Uuid::parse_str(&id).map_err(|_| AppError::NotFound)?;
-    let league = leagues::find(&state.db, &user, id).await?;
+    let league = leagues::find(&state.db, &user, path_id(&id)?).await?;
     Ok(Json(league.into()))
 }
 
+#[utoipa::path(
+    post,
+    path = "/leagues/{id}/preparation",
+    operation_id = "start_preparation",
+    tag = "leagues",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "League id")),
+    responses(
+        (status = OK, description = "The preparation week started; clubs without a coach keep their 26 best and the season start is scheduled", body = LeagueResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = FORBIDDEN, description = "forbidden: only the league owner starts the preparation", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+        (status = CONFLICT, description = "league_not_in_setup, divisions_incomplete", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn start_preparation(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+    Path(id): Path<String>,
+) -> Result<Json<LeagueResponse>, AppError> {
+    let league = preparation::start(&state.db, &user, path_id(&id)?, Utc::now()).await?;
+    Ok(Json(league.into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/leagues/join",
+    operation_id = "join_league",
+    tag = "leagues",
+    security(("session" = [])),
+    request_body = JoinLeagueRequest,
+    responses(
+        (status = OK, description = "Joined the league", body = LeagueResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found: no league with this code", body = Problem, content_type = "application/problem+json"),
+        (status = CONFLICT, description = "already_member, league_full", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "invalid_code, invalid_request", body = Problem, content_type = "application/problem+json"),
+    )
+)]
 pub(super) async fn join(
     State(state): State<AppState>,
     Authenticated(user): Authenticated,
