@@ -3,6 +3,7 @@ use super::{position::Position, tactic::Tactic};
 const MAX_CONDITION: u8 = 100;
 const PENALTY_STEP: u8 = 20;
 const PENALTY_PER_STEP: u8 = 5;
+const MAX_PENALTY: u8 = MAX_CONDITION / PENALTY_STEP * PENALTY_PER_STEP;
 const REST_RECOVERY: u8 = 15;
 const FULL_MATCH_MINUTES: u32 = 90;
 
@@ -52,6 +53,17 @@ impl Condition {
     }
 }
 
+#[must_use]
+pub fn stamina_penalty(stamina: f64) -> u8 {
+    let mut penalty = 0;
+    let mut floor = f64::from(MAX_CONDITION - PENALTY_STEP);
+    while stamina <= floor && penalty < MAX_PENALTY {
+        penalty += PENALTY_PER_STEP;
+        floor -= f64::from(PENALTY_STEP);
+    }
+    penalty
+}
+
 const fn match_cost(position: Position) -> u8 {
     match position {
         Position::Gol => 1,
@@ -65,8 +77,21 @@ const fn match_cost(position: Position) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::Condition;
+    use super::{Condition, stamina_penalty};
     use crate::domain::{position::Position, tactic::Tactic};
+
+    #[test]
+    fn stamina_penalty_matches_the_condition_penalty() {
+        for value in 0..=100 {
+            assert_eq!(
+                stamina_penalty(f64::from(value)),
+                condition(value).overall_penalty(),
+                "value {value}"
+            );
+        }
+        assert_eq!(stamina_penalty(80.5), 0);
+        assert_eq!(stamina_penalty(-3.0), 25);
+    }
 
     fn condition(value: u8) -> Condition {
         Condition::new(value).expect("valid condition")

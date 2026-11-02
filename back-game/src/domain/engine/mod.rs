@@ -1,35 +1,40 @@
+mod chance;
 mod sectors;
+mod state;
+mod substitution;
+
+use std::{cmp::Reverse, collections::BinaryHeap};
 
 use rand::{Rng, RngExt};
 
-use self::sectors::{REFERENCE_DANGER_RATIO, SectorNotes};
+use self::{chance::Possession, state::SideState};
 use super::{
-    injury::{InjurySeverity, injury_chance},
+    injury::injury_chance,
     player::PlayerId,
     position::Position,
-    rating::Rating,
-    team::{MAX_SUBSTITUTIONS, SquadPlayer, TeamSheet},
+    tactic::Tactic,
+    team::{SquadPlayer, TeamSheet},
 };
+
+pub const HOME_ADVANTAGE_PERCENT: i16 = 8;
 
 const MATCH_MINUTES: u8 = 90;
 const MIN_CHANCES: u8 = 20;
 const MAX_CHANCES: u8 = 28;
-const CHANCE_SHARE_EXPONENT: f64 = 1.5;
-const DUEL_EXPONENT: f64 = 2.0;
-const BASE_ON_TARGET: f64 = 0.43;
-const BASE_GOAL: f64 = 0.34;
-const GOAL_SKILL_EXPONENT: f64 = 1.2;
-const MIN_PROBABILITY: f64 = 0.03;
-const MAX_PROBABILITY: f64 = 0.90;
-const ASSIST_PROBABILITY: f64 = 0.7;
-const EVEN_DUEL: f64 = 0.5;
-const UNMARKED_DEFENSE: f64 = 1.0;
-const EMPTY_GOAL: f64 = 1.0;
+const FATIGUE_CHECK_MINUTES: [u8; 8] = [50, 55, 60, 65, 70, 75, 80, 85];
+const EVEN_POSSESSION: u8 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Side {
     Home,
     Away,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SubstitutionReason {
+    Injury,
+    Order,
+    Fatigue,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +56,12 @@ pub enum MatchEvent {
         side: Side,
         off: PlayerId,
         on: PlayerId,
+        reason: SubstitutionReason,
+    },
+    TacticChange {
+        minute: u8,
+        side: Side,
+        tactic: Tactic,
     },
 }
 
@@ -80,87 +91,46 @@ pub struct MatchReport {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Moment {
-    Injury { side: Side, slot: usize },
+    Injury { side: Side, player: PlayerId },
+    Order { side: Side, index: usize },
+    FatigueCheck,
     Chance,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct OnPitch<'a> {
-    slot: Position,
-    player: &'a SquadPlayer,
-    entered_at: u8,
+struct Live {
+    timeline: BinaryHeap<Reverse<(u8, Moment)>>,
+    events: Vec<MatchEvent>,
+    possession: Possession,
 }
 
-struct SideState<'a> {
-    side: Side,
-    sheet: &'a TeamSheet,
-    pitch: Vec<Option<OnPitch<'a>>>,
-    bench: Vec<&'a SquadPlayer>,
-    substitutions: u8,
-    stats: TeamStats,
-    appearances: Vec<Appearance>,
-}
+impl Live {
+    fn schedule(&mut self, minute: u8, moment: Moment) {
+        self.timeline.push(Reverse((minute, moment)));
+    }
 
-impl<'a> SideState<'a> {
-    fn new(side: Side, sheet: &'a TeamSheet) -> Self {
-        let pitch = sheet
-            .formation()
-            .slots()
-            .into_iter()
-            .zip(sheet.starters())
-            .map(|(slot, player)| {
-                Some(OnPitch {
-                    slot,
-                    player,
-                    entered_at: 0,
-                })
-            })
-            .collect();
-
-        Self {
-            side,
-            sheet,
-            pitch,
-            bench: sheet.bench().iter().collect(),
-            substitutions: 0,
-            stats: TeamStats::default(),
-            appearances: Vec::new(),
+    fn schedule_injury(
+        &mut self,
+        side: Side,
+        player: &SquadPlayer,
+        entered_at: u8,
+        rng: &mut impl Rng,
+    ) {
+        let remaining = MATCH_MINUTES.saturating_sub(entered_at);
+        if remaining < 2 {
+            return;
         }
-    }
-
-    fn on_pitch(&self) -> impl Iterator<Item = OnPitch<'a>> + '_ {
-        self.pitch.iter().flatten().copied()
-    }
-
-    fn sector_notes(&self, rival: &SideState<'_>) -> SectorNotes {
-        sectors::notes(
-            self.on_pitch()
-                .map(|on| (on.slot, f64::from(effective_overall(on.player, on.slot)))),
-            self.sheet.tactic(),
-            rival.sheet.tactic(),
-        )
-    }
-
-    fn goalkeeping(&self) -> f64 {
-        self.on_pitch()
-            .find(|on| on.slot == Position::Gol)
-            .map_or(EMPTY_GOAL, |on| {
-                effective(on.player.player.attributes().goleiro, on.player, on.slot)
-            })
-    }
-
-    fn finish(mut self) -> (TeamStats, Vec<Appearance>) {
-        let remaining: Vec<Appearance> = self
-            .on_pitch()
-            .map(|on| Appearance {
-                player: on.player.id,
-                side: self.side,
-                position: on.slot,
-                minutes: MATCH_MINUTES.saturating_sub(on.entered_at),
-            })
-            .collect();
-        self.appearances.extend(remaining);
-        (self.stats, self.appearances)
+        let chance =
+            injury_chance(player.condition) * f64::from(remaining) / f64::from(MATCH_MINUTES);
+        if rng.random::<f64>() < chance {
+            let minute = rng.random_range(entered_at + 1..MATCH_MINUTES);
+            self.schedule(
+                minute,
+                Moment::Injury {
+                    side,
+                    player: player.id,
+                },
+            );
+        }
     }
 }
 
@@ -169,273 +139,77 @@ pub fn simulate(home: &TeamSheet, away: &TeamSheet, rng: &mut impl Rng) -> Match
         SideState::new(Side::Home, home),
         SideState::new(Side::Away, away),
     ];
-    let mut events = Vec::new();
-    let mut possession_total = 0.0;
-    let mut possession_samples = 0_u32;
+    let mut live = Live {
+        timeline: BinaryHeap::new(),
+        events: Vec::new(),
+        possession: Possession::default(),
+    };
+    schedule_match(&sides, &mut live, rng);
 
-    for (minute, moment) in timeline(&sides, rng) {
+    while let Some(Reverse((minute, moment))) = live.timeline.pop() {
+        let [home_state, away_state] = &mut sides;
         match moment {
-            Moment::Injury { side, slot } => {
-                let [home_state, away_state] = &mut sides;
+            Moment::Injury { side, player } => {
                 let state = match side {
                     Side::Home => home_state,
                     Side::Away => away_state,
                 };
-                injure(state, slot, minute, rng, &mut events);
+                substitution::injure(state, player, minute, &mut live, rng);
             }
-            Moment::Chance => {
-                let [home_state, away_state] = &mut sides;
-                let home_notes = home_state.sector_notes(away_state);
-                let away_notes = away_state.sector_notes(home_state);
-                possession_total += duel(home_notes.midfield, away_notes.midfield, 1.0);
-                possession_samples += 1;
-
-                let home_attacks = rng.random::<f64>()
-                    < duel(
-                        home_notes.midfield,
-                        away_notes.midfield,
-                        CHANCE_SHARE_EXPONENT,
-                    );
-                if home_attacks {
-                    let threat = danger(&home_notes, &away_notes);
-                    resolve_chance(home_state, away_state, threat, minute, rng, &mut events);
-                } else {
-                    let threat = danger(&away_notes, &home_notes);
-                    resolve_chance(away_state, home_state, threat, minute, rng, &mut events);
-                }
+            Moment::Order { side, index } => {
+                let (state, rival_goals) = match side {
+                    Side::Home => (home_state, away_state.stats.goals),
+                    Side::Away => (away_state, home_state.stats.goals),
+                };
+                substitution::execute_order(state, rival_goals, index, minute, &mut live, rng);
             }
+            Moment::FatigueCheck => {
+                substitution::replace_tired(home_state, minute, &mut live, rng);
+                substitution::replace_tired(away_state, minute, &mut live, rng);
+            }
+            Moment::Chance => chance::play(home_state, away_state, minute, &mut live, rng),
         }
     }
-
-    let home_possession = if possession_samples == 0 {
-        EVEN_DUEL
-    } else {
-        possession_total / f64::from(possession_samples)
-    };
 
     let [home_team, away_team] = sides;
     let (mut home_stats, mut appearances) = home_team.finish();
     let (mut away_stats, away_appearances) = away_team.finish();
     appearances.extend(away_appearances);
-    home_stats.possession_percent = percent(home_possession);
+    home_stats.possession_percent = percent(live.possession.home_share());
     away_stats.possession_percent = 100 - home_stats.possession_percent;
 
     MatchReport {
         home: home_stats,
         away: away_stats,
-        events,
+        events: live.events,
         appearances,
     }
 }
 
-fn timeline(sides: &[SideState<'_>; 2], rng: &mut impl Rng) -> Vec<(u8, Moment)> {
-    let mut moments = Vec::new();
-
+fn schedule_match(sides: &[SideState<'_>; 2], live: &mut Live, rng: &mut impl Rng) {
     for state in sides {
-        for (slot, on) in state.pitch.iter().enumerate() {
-            if let Some(on) = on
-                && rng.random::<f64>() < injury_chance(on.player.condition)
-            {
-                let minute = rng.random_range(1..MATCH_MINUTES);
-                moments.push((
-                    minute,
-                    Moment::Injury {
-                        side: state.side,
-                        slot,
-                    },
-                ));
-            }
+        for on in state.on_pitch() {
+            live.schedule_injury(state.side, on.player, 0, rng);
         }
+        for (index, order) in state.sheet.orders().iter().enumerate() {
+            live.schedule(
+                order.minute,
+                Moment::Order {
+                    side: state.side,
+                    index,
+                },
+            );
+        }
+    }
+
+    for minute in FATIGUE_CHECK_MINUTES {
+        live.schedule(minute, Moment::FatigueCheck);
     }
 
     let chances = rng.random_range(MIN_CHANCES..=MAX_CHANCES);
     for _ in 0..chances {
-        moments.push((rng.random_range(1..=MATCH_MINUTES), Moment::Chance));
-    }
-
-    moments.sort_unstable();
-    moments
-}
-
-fn resolve_chance(
-    attacking: &mut SideState<'_>,
-    defending: &SideState<'_>,
-    danger: f64,
-    minute: u8,
-    rng: &mut impl Rng,
-    events: &mut Vec<MatchEvent>,
-) {
-    let shooters: Vec<(OnPitch<'_>, f64)> = attacking
-        .on_pitch()
-        .map(|on| {
-            let finishing = effective(
-                on.player.player.attributes().finalizacao,
-                on.player,
-                on.slot,
-            );
-            (on, shooter_weight(on.slot) * finishing)
-        })
-        .collect();
-    let Some(shooter) = pick_weighted(&shooters, rng) else {
-        return;
-    };
-
-    let defenders: Vec<(OnPitch<'_>, f64)> = defending
-        .on_pitch()
-        .map(|on| (on, defender_weight(on.slot)))
-        .collect();
-    let marking = pick_weighted(&defenders, rng).map_or(UNMARKED_DEFENSE, |defender| {
-        effective(
-            defender.player.player.attributes().defesa,
-            defender.player,
-            defender.slot,
-        )
-    });
-
-    let finishing = effective(
-        shooter.player.player.attributes().finalizacao,
-        shooter.player,
-        shooter.slot,
-    );
-    attacking.stats.chances = attacking.stats.chances.saturating_add(1);
-
-    let on_target =
-        probability(BASE_ON_TARGET * danger * duel(finishing, marking, DUEL_EXPONENT) / EVEN_DUEL);
-    if rng.random::<f64>() >= on_target {
-        return;
-    }
-    attacking.stats.shots_on_target = attacking.stats.shots_on_target.saturating_add(1);
-
-    let beats_keeper = duel(finishing, defending.goalkeeping(), DUEL_EXPONENT) / EVEN_DUEL;
-    let goal = probability(BASE_GOAL * beats_keeper.powf(GOAL_SKILL_EXPONENT));
-    if rng.random::<f64>() >= goal {
-        return;
-    }
-    attacking.stats.goals = attacking.stats.goals.saturating_add(1);
-
-    let assist = if rng.random::<f64>() < ASSIST_PROBABILITY {
-        let passers: Vec<(OnPitch<'_>, f64)> = attacking
-            .on_pitch()
-            .filter(|on| on.player.id != shooter.player.id)
-            .map(|on| {
-                let passing = effective(on.player.player.attributes().passe, on.player, on.slot);
-                (on, passer_weight(on.slot) * passing)
-            })
-            .collect();
-        pick_weighted(&passers, rng).map(|passer| passer.player.id)
-    } else {
-        None
-    };
-
-    events.push(MatchEvent::Goal {
-        minute,
-        side: attacking.side,
-        scorer: shooter.player.id,
-        assist,
-    });
-}
-
-fn injure(
-    state: &mut SideState<'_>,
-    slot: usize,
-    minute: u8,
-    rng: &mut impl Rng,
-    events: &mut Vec<MatchEvent>,
-) {
-    let Some(injured) = state.pitch.get_mut(slot).and_then(Option::take) else {
-        return;
-    };
-
-    let severity = InjurySeverity::roll(rng);
-    events.push(MatchEvent::Injury {
-        minute,
-        side: state.side,
-        player: injured.player.id,
-        matches_out: severity.matches_out(rng),
-    });
-    state.appearances.push(Appearance {
-        player: injured.player.id,
-        side: state.side,
-        position: injured.slot,
-        minutes: minute.saturating_sub(injured.entered_at),
-    });
-
-    if state.substitutions >= MAX_SUBSTITUTIONS {
-        return;
-    }
-    let Some(index) = best_replacement(&state.bench, injured.slot) else {
-        return;
-    };
-    let replacement = state.bench.remove(index);
-    if let Some(place) = state.pitch.get_mut(slot) {
-        *place = Some(OnPitch {
-            slot: injured.slot,
-            player: replacement,
-            entered_at: minute,
-        });
-    }
-    state.substitutions += 1;
-    events.push(MatchEvent::Substitution {
-        minute,
-        side: state.side,
-        off: injured.player.id,
-        on: replacement.id,
-    });
-}
-
-fn best_replacement(bench: &[&SquadPlayer], slot: Position) -> Option<usize> {
-    bench
-        .iter()
-        .enumerate()
-        .max_by_key(|(_, player)| effective_overall(player, slot))
-        .map(|(index, _)| index)
-}
-
-fn effective_overall(player: &SquadPlayer, slot: Position) -> u8 {
-    player
-        .player
-        .overall_at(slot)
-        .value()
-        .saturating_sub(player.condition.overall_penalty())
-        .max(Rating::MIN)
-}
-
-fn effective(rating: Rating, player: &SquadPlayer, slot: Position) -> f64 {
-    let base = rating.value();
-    let positioned = if player.player.positions().contains(slot) {
-        base
-    } else {
-        base / 2
-    };
-    f64::from(
-        positioned
-            .saturating_sub(player.condition.overall_penalty())
-            .max(Rating::MIN),
-    )
-}
-
-fn danger(attacking: &SectorNotes, defending: &SectorNotes) -> f64 {
-    if defending.defense <= 0.0 {
-        return MAX_PROBABILITY / BASE_ON_TARGET;
-    }
-    attacking.attack / defending.defense / REFERENCE_DANGER_RATIO
-}
-
-fn duel(own: f64, rival: f64, exponent: f64) -> f64 {
-    let own = own.max(0.0).powf(exponent);
-    let rival = rival.max(0.0).powf(exponent);
-    if own + rival <= 0.0 {
-        EVEN_DUEL
-    } else {
-        own / (own + rival)
-    }
-}
-
-fn probability(value: f64) -> f64 {
-    if value.is_nan() {
-        MIN_PROBABILITY
-    } else {
-        value.clamp(MIN_PROBABILITY, MAX_PROBABILITY)
+        let minute = rng.random_range(1..=MATCH_MINUTES);
+        live.schedule(minute, Moment::Chance);
     }
 }
 
@@ -447,66 +221,9 @@ fn probability(value: f64) -> f64 {
 fn percent(share: f64) -> u8 {
     let value = (share * 100.0).round();
     if value.is_nan() {
-        50
+        EVEN_POSSESSION
     } else {
         value.clamp(0.0, 100.0) as u8
-    }
-}
-
-fn pick_weighted<T: Copy>(items: &[(T, f64)], rng: &mut impl Rng) -> Option<T> {
-    let total: f64 = items.iter().map(|(_, weight)| weight.max(0.0)).sum();
-    if total <= 0.0 {
-        return None;
-    }
-    let mut target = rng.random::<f64>() * total;
-    for (item, weight) in items {
-        let weight = weight.max(0.0);
-        if target < weight {
-            return Some(*item);
-        }
-        target -= weight;
-    }
-    items
-        .iter()
-        .rev()
-        .find(|(_, weight)| *weight > 0.0)
-        .map(|(item, _)| *item)
-}
-
-const fn shooter_weight(position: Position) -> f64 {
-    match position {
-        Position::Gol => 0.0,
-        Position::Zag | Position::Ld | Position::Le | Position::Vol => 1.0,
-        Position::Mc => 2.0,
-        Position::Md | Position::Me => 3.0,
-        Position::Mei | Position::Pd | Position::Pe => 6.0,
-        Position::Ata => 10.0,
-    }
-}
-
-const fn defender_weight(position: Position) -> f64 {
-    match position {
-        Position::Gol => 0.0,
-        Position::Zag => 10.0,
-        Position::Vol => 6.0,
-        Position::Ld | Position::Le => 5.0,
-        Position::Mc => 3.0,
-        Position::Md | Position::Me => 2.0,
-        Position::Mei | Position::Pd | Position::Pe => 1.0,
-        Position::Ata => 0.5,
-    }
-}
-
-const fn passer_weight(position: Position) -> f64 {
-    match position {
-        Position::Gol => 0.2,
-        Position::Zag => 0.5,
-        Position::Vol => 1.5,
-        Position::Ld | Position::Le => 2.0,
-        Position::Ata => 3.0,
-        Position::Mc | Position::Md | Position::Me => 4.0,
-        Position::Pd | Position::Pe => 5.0,
-        Position::Mei => 6.0,
     }
 }
 
@@ -515,7 +232,7 @@ mod tests {
     use rand::{SeedableRng, rngs::ChaCha8Rng};
     use uuid::Uuid;
 
-    use super::{MatchEvent, MatchReport, Side, simulate};
+    use super::{MatchEvent, MatchReport, Side, SubstitutionReason, simulate};
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
@@ -524,27 +241,10 @@ mod tests {
         position::Position,
         rating::Rating,
         tactic::Tactic,
-        team::{SquadPlayer, TeamSheet},
+        team::{
+            MAX_SUBSTITUTIONS, ScoreCondition, SquadPlayer, SubstitutionOrder, Swap, TeamSheet,
+        },
     };
-
-    fn squad_player(id: u128, position: Position, value: u8) -> SquadPlayer {
-        let rating = Rating::new(value).expect("valid rating");
-        let attributes = Attributes {
-            velocidade: rating,
-            finalizacao: rating,
-            passe: rating,
-            drible: rating,
-            defesa: rating,
-            fisico: rating,
-            goleiro: rating,
-        };
-        SquadPlayer {
-            id: PlayerId::new(Uuid::from_u128(id)),
-            player: Player::new("Jogador", Positions::new(position, []), attributes, 25)
-                .expect("valid player"),
-            condition: Condition::FULL,
-        }
-    }
 
     const BENCH_POSITIONS: [Position; 7] = [
         Position::Gol,
@@ -556,19 +256,80 @@ mod tests {
         Position::Ata,
     ];
 
-    fn team(first_id: u128, value: u8, formation: Formation, tactic: Tactic) -> TeamSheet {
-        let mut next_id = first_id;
-        let mut make = |slot| {
-            next_id += 1;
-            squad_player(next_id, slot, value)
+    fn id(value: u128) -> PlayerId {
+        PlayerId::new(Uuid::from_u128(value))
+    }
+
+    fn squad_player(value_id: u128, position: Position, value: u8, condition: u8) -> SquadPlayer {
+        let rating = Rating::new(value).expect("valid rating");
+        let attributes = Attributes {
+            velocidade: rating,
+            finalizacao: rating,
+            passe: rating,
+            drible: rating,
+            defesa: rating,
+            fisico: rating,
+            goleiro: rating,
         };
-        let starters = formation.slots().map(&mut make);
-        let bench = BENCH_POSITIONS.into_iter().map(&mut make).collect();
+        SquadPlayer {
+            id: id(value_id),
+            player: Player::new("Jogador", Positions::new(position, []), attributes, 25)
+                .expect("valid player"),
+            condition: Condition::new(condition).expect("valid condition"),
+        }
+    }
+
+    fn tired_team(
+        first_id: u128,
+        value: u8,
+        condition: u8,
+        formation: Formation,
+        tactic: Tactic,
+    ) -> TeamSheet {
+        let mut next_id = first_id;
+        let mut make = |slot, condition| {
+            next_id += 1;
+            squad_player(next_id, slot, value, condition)
+        };
+        let starters = formation.slots().map(|slot| make(slot, condition));
+        let bench = BENCH_POSITIONS
+            .into_iter()
+            .map(|slot| make(slot, 100))
+            .collect();
         TeamSheet::new(formation, tactic, starters, bench).expect("valid team sheet")
+    }
+
+    fn team(first_id: u128, value: u8, formation: Formation, tactic: Tactic) -> TeamSheet {
+        tired_team(first_id, value, 100, formation, tactic)
     }
 
     fn play(home: &TeamSheet, away: &TeamSheet, seed: u64) -> MatchReport {
         simulate(home, away, &mut ChaCha8Rng::seed_from_u64(seed))
+    }
+
+    fn substitutions(report: &MatchReport, side: Side, reason: SubstitutionReason) -> usize {
+        report
+            .events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    MatchEvent::Substitution { side: sub_side, reason: sub_reason, .. }
+                        if *sub_side == side && *sub_reason == reason
+                )
+            })
+            .count()
+    }
+
+    fn all_substitutions(report: &MatchReport, side: Side) -> usize {
+        [
+            SubstitutionReason::Injury,
+            SubstitutionReason::Order,
+            SubstitutionReason::Fatigue,
+        ]
+        .into_iter()
+        .map(|reason| substitutions(report, side, reason))
+        .sum()
     }
 
     #[test]
@@ -632,11 +393,11 @@ mod tests {
         let weak = team(2_000, 65, Formation::F433, Tactic::Equilibrado);
         let wins = (0..1_000)
             .filter(|seed| {
-                let report = play(&strong, &weak, *seed);
-                report.home.goals > report.away.goals
+                let report = play(&weak, &strong, *seed);
+                report.away.goals > report.home.goals
             })
             .count();
-        assert!(wins > 650, "strong team won {wins} of 1000");
+        assert!(wins > 600, "strong away team won {wins} of 1000");
     }
 
     #[test]
@@ -645,14 +406,39 @@ mod tests {
         let loser = team(2_000, 75, Formation::F442, Tactic::PosseDeBola);
         let (mut wins, mut losses) = (0, 0);
         for seed in 0..2_000 {
-            let report = play(&winner, &loser, seed);
-            if report.home.goals > report.away.goals {
-                wins += 1;
-            } else if report.home.goals < report.away.goals {
-                losses += 1;
+            let at_home = play(&winner, &loser, seed);
+            let away = play(&loser, &winner, seed);
+            for (own, rival) in [
+                (at_home.home.goals, at_home.away.goals),
+                (away.away.goals, away.home.goals),
+            ] {
+                if own > rival {
+                    wins += 1;
+                } else if own < rival {
+                    losses += 1;
+                }
             }
         }
-        assert!(wins > losses, "wins {wins} losses {losses}");
+        assert!(wins > losses * 11 / 10, "wins {wins} losses {losses}");
+    }
+
+    #[test]
+    fn home_team_wins_more_often_between_equal_teams() {
+        let home = team(1_000, 75, Formation::F442, Tactic::Equilibrado);
+        let away = team(2_000, 75, Formation::F442, Tactic::Equilibrado);
+        let (mut home_wins, mut away_wins) = (0, 0);
+        for seed in 0..3_000 {
+            let report = play(&home, &away, seed);
+            if report.home.goals > report.away.goals {
+                home_wins += 1;
+            } else if report.home.goals < report.away.goals {
+                away_wins += 1;
+            }
+        }
+        assert!(
+            home_wins * 10 > away_wins * 11,
+            "home {home_wins} away {away_wins}"
+        );
     }
 
     #[test]
@@ -685,7 +471,7 @@ mod tests {
         assert!((1..=7).contains(&matches_out));
         assert!(report.events.iter().any(|event| matches!(
             event,
-            MatchEvent::Substitution { minute: sub_minute, side: sub_side, off, .. }
+            MatchEvent::Substitution { minute: sub_minute, side: sub_side, off, reason: SubstitutionReason::Injury, .. }
                 if *sub_minute == minute && *sub_side == side && *off == player
         )));
 
@@ -699,22 +485,155 @@ mod tests {
 
     #[test]
     fn every_player_who_played_has_an_appearance() {
-        let home = team(1_000, 75, Formation::F433, Tactic::Equilibrado);
+        let home = tired_team(1_000, 75, 55, Formation::F433, Tactic::Equilibrado);
         let away = team(2_000, 75, Formation::F352, Tactic::PressaoAlta);
         for seed in 0..200 {
             let report = play(&home, &away, seed);
-            let substitutions = report
-                .events
-                .iter()
-                .filter(|event| matches!(event, MatchEvent::Substitution { .. }))
-                .count();
-            assert_eq!(report.appearances.len(), 22 + substitutions);
+            let changes =
+                all_substitutions(&report, Side::Home) + all_substitutions(&report, Side::Away);
+            assert_eq!(report.appearances.len(), 22 + changes);
             assert!(
                 report
                     .appearances
                     .iter()
                     .all(|appearance| appearance.minutes <= 90)
             );
+        }
+    }
+
+    #[test]
+    fn order_swaps_players_at_its_minute() {
+        let base = team(1_000, 75, Formation::F442, Tactic::Equilibrado);
+        let off = base.starters()[9].id;
+        let on = base.bench()[6].id;
+        let home = base
+            .with_orders(vec![SubstitutionOrder {
+                minute: 60,
+                when: ScoreCondition::Any,
+                swap: Some(Swap { off, on }),
+                tactic: None,
+            }])
+            .expect("valid order");
+        let away = team(2_000, 75, Formation::F442, Tactic::Equilibrado);
+
+        let mut executed = 0;
+        for seed in 0..100 {
+            let report = play(&home, &away, seed);
+            if substitutions(&report, Side::Home, SubstitutionReason::Order) == 1 {
+                executed += 1;
+                let minutes = |player| {
+                    report
+                        .appearances
+                        .iter()
+                        .find(|appearance| appearance.player == player)
+                        .map(|appearance| appearance.minutes)
+                };
+                assert_eq!(minutes(off), Some(60));
+                assert_eq!(minutes(on), Some(30));
+            }
+        }
+        assert!(
+            executed >= 95,
+            "order executed in {executed} of 100 matches"
+        );
+    }
+
+    #[test]
+    fn order_respects_the_score_condition() {
+        let base = team(1_000, 75, Formation::F442, Tactic::Equilibrado);
+        let swap = Swap {
+            off: base.starters()[9].id,
+            on: base.bench()[6].id,
+        };
+        let order = |when| SubstitutionOrder {
+            minute: 1,
+            when,
+            swap: Some(swap),
+            tactic: None,
+        };
+        let winning = base
+            .clone()
+            .with_orders(vec![order(ScoreCondition::Winning)])
+            .expect("valid order");
+        let drawing = base
+            .with_orders(vec![order(ScoreCondition::Drawing)])
+            .expect("valid order");
+        let away = team(2_000, 75, Formation::F442, Tactic::Equilibrado);
+
+        let executed = |sheet: &TeamSheet| {
+            (0..100)
+                .filter(|seed| {
+                    substitutions(
+                        &play(sheet, &away, *seed),
+                        Side::Home,
+                        SubstitutionReason::Order,
+                    ) == 1
+                })
+                .count()
+        };
+        assert_eq!(executed(&winning), 0);
+        assert!(executed(&drawing) >= 95);
+    }
+
+    #[test]
+    fn order_can_change_the_tactic() {
+        let home = team(1_000, 75, Formation::F442, Tactic::Retranca)
+            .with_orders(vec![SubstitutionOrder {
+                minute: 46,
+                when: ScoreCondition::Any,
+                swap: None,
+                tactic: Some(Tactic::AtaqueTotal),
+            }])
+            .expect("valid order");
+        let away = team(2_000, 75, Formation::F442, Tactic::Equilibrado);
+        for seed in 0..20 {
+            let report = play(&home, &away, seed);
+            assert!(report.events.contains(&MatchEvent::TacticChange {
+                minute: 46,
+                side: Side::Home,
+                tactic: Tactic::AtaqueTotal,
+            }));
+        }
+    }
+
+    #[test]
+    fn tired_players_are_replaced_for_fatigue() {
+        let home = tired_team(1_000, 75, 55, Formation::F442, Tactic::Equilibrado);
+        let away = team(2_000, 75, Formation::F442, Tactic::Equilibrado);
+        let with_fatigue_changes = (0..100)
+            .filter(|seed| {
+                substitutions(
+                    &play(&home, &away, *seed),
+                    Side::Home,
+                    SubstitutionReason::Fatigue,
+                ) > 0
+            })
+            .count();
+        assert!(with_fatigue_changes >= 95, "{with_fatigue_changes} of 100");
+    }
+
+    #[test]
+    fn fresh_players_are_not_replaced_for_fatigue() {
+        let home = team(1_000, 75, Formation::F442, Tactic::PressaoAlta);
+        let away = team(2_000, 75, Formation::F442, Tactic::Equilibrado);
+        for seed in 0..100 {
+            let report = play(&home, &away, seed);
+            assert_eq!(
+                substitutions(&report, Side::Home, SubstitutionReason::Fatigue),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn substitutions_never_exceed_the_limit() {
+        let home = tired_team(1_000, 75, 30, Formation::F442, Tactic::PressaoAlta);
+        let away = tired_team(2_000, 75, 30, Formation::F433, Tactic::PressaoAlta);
+        for seed in 0..300 {
+            let report = play(&home, &away, seed);
+            for side in [Side::Home, Side::Away] {
+                assert!(all_substitutions(&report, side) <= usize::from(MAX_SUBSTITUTIONS));
+            }
         }
     }
 }

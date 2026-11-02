@@ -32,6 +32,7 @@ pub(super) fn notes(
     players: impl IntoIterator<Item = (Position, f64)>,
     own: Tactic,
     rival: Tactic,
+    extra_percent: i16,
 ) -> SectorNotes {
     let mut defense = 0.0;
     let mut midfield = 0.0;
@@ -46,11 +47,12 @@ pub(super) fn notes(
     }
 
     let modifiers = own.modifiers();
-    let bonus = if own.beats(rival) {
-        MATCHUP_BONUS_PERCENT
-    } else {
-        0
-    };
+    let bonus = extra_percent
+        + if own.beats(rival) {
+            MATCHUP_BONUS_PERCENT
+        } else {
+            0
+        };
 
     SectorNotes {
         defense: defense * factor(modifiers.defense + bonus),
@@ -65,77 +67,61 @@ fn factor(percent: i16) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{REFERENCE_DANGER_RATIO, notes};
+    use super::{REFERENCE_DANGER_RATIO, SectorNotes, notes};
     use crate::domain::{formation::Formation, tactic::Tactic};
 
-    fn formation_notes(
-        formation: Formation,
-        overall: f64,
-        own: Tactic,
-        rival: Tactic,
-    ) -> super::SectorNotes {
+    fn formation_notes(overall: f64, own: Tactic, rival: Tactic, extra: i16) -> SectorNotes {
         notes(
-            formation.slots().into_iter().map(|slot| (slot, overall)),
+            Formation::F442
+                .slots()
+                .into_iter()
+                .map(|slot| (slot, overall)),
             own,
             rival,
+            extra,
         )
+    }
+
+    fn balanced(overall: f64) -> SectorNotes {
+        formation_notes(overall, Tactic::Equilibrado, Tactic::Equilibrado, 0)
     }
 
     #[test]
     fn reference_ratio_matches_a_balanced_four_four_two() {
-        let sectors = formation_notes(
-            Formation::F442,
-            75.0,
-            Tactic::Equilibrado,
-            Tactic::Equilibrado,
-        );
+        let sectors = balanced(75.0);
         assert!((sectors.attack / sectors.defense - REFERENCE_DANGER_RATIO).abs() < 1e-9);
     }
 
     #[test]
     fn tactic_modifiers_change_the_sectors() {
-        let balanced = formation_notes(
-            Formation::F442,
-            75.0,
-            Tactic::Equilibrado,
-            Tactic::Equilibrado,
-        );
-        let parked = formation_notes(Formation::F442, 75.0, Tactic::Retranca, Tactic::Equilibrado);
-        assert!((parked.defense / balanced.defense - 1.15).abs() < 1e-9);
-        assert!((parked.attack / balanced.attack - 0.85).abs() < 1e-9);
+        let parked = formation_notes(75.0, Tactic::Retranca, Tactic::Equilibrado, 0);
+        assert!((parked.defense / balanced(75.0).defense - 1.15).abs() < 1e-9);
+        assert!((parked.attack / balanced(75.0).attack - 0.85).abs() < 1e-9);
     }
 
     #[test]
     fn matchup_bonus_goes_only_to_the_winning_tactic() {
-        let winner = formation_notes(Formation::F442, 75.0, Tactic::Retranca, Tactic::PosseDeBola);
-        let neutral = formation_notes(Formation::F442, 75.0, Tactic::Retranca, Tactic::Equilibrado);
+        let winner = formation_notes(75.0, Tactic::Retranca, Tactic::PosseDeBola, 0);
+        let neutral = formation_notes(75.0, Tactic::Retranca, Tactic::Equilibrado, 0);
         assert!((winner.midfield / neutral.midfield - 1.08).abs() < 1e-9);
 
-        let loser = formation_notes(Formation::F442, 75.0, Tactic::PosseDeBola, Tactic::Retranca);
-        let loser_neutral = formation_notes(
-            Formation::F442,
-            75.0,
-            Tactic::PosseDeBola,
-            Tactic::Equilibrado,
-        );
+        let loser = formation_notes(75.0, Tactic::PosseDeBola, Tactic::Retranca, 0);
+        let loser_neutral = formation_notes(75.0, Tactic::PosseDeBola, Tactic::Equilibrado, 0);
         assert!((loser.midfield - loser_neutral.midfield).abs() < 1e-9);
     }
 
     #[test]
+    fn extra_percent_raises_every_sector() {
+        let boosted = formation_notes(75.0, Tactic::Equilibrado, Tactic::Equilibrado, 5);
+        let base = balanced(75.0);
+        assert!((boosted.defense / base.defense - 1.05).abs() < 1e-9);
+        assert!((boosted.midfield / base.midfield - 1.05).abs() < 1e-9);
+        assert!((boosted.attack / base.attack - 1.05).abs() < 1e-9);
+    }
+
+    #[test]
     fn player_quality_moves_the_sectors_only_a_little() {
-        let strong = formation_notes(
-            Formation::F442,
-            90.0,
-            Tactic::Equilibrado,
-            Tactic::Equilibrado,
-        );
-        let weak = formation_notes(
-            Formation::F442,
-            60.0,
-            Tactic::Equilibrado,
-            Tactic::Equilibrado,
-        );
-        let ratio = strong.midfield / weak.midfield;
+        let ratio = balanced(90.0).midfield / balanced(60.0).midfield;
         assert!(ratio > 1.1 && ratio < 1.3, "ratio {ratio}");
     }
 }
