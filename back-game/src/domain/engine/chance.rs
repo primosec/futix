@@ -9,8 +9,8 @@ use crate::domain::position::Position;
 
 const CHANCE_SHARE_EXPONENT: f64 = 1.5;
 const DUEL_EXPONENT: f64 = 2.0;
-const BASE_ON_TARGET: f64 = 0.43;
-const BASE_GOAL: f64 = 0.34;
+const BASE_ON_TARGET: f64 = 0.45;
+const BASE_GOAL: f64 = 0.36;
 const GOAL_SKILL_EXPONENT: f64 = 1.2;
 const MIN_PROBABILITY: f64 = 0.03;
 const MAX_PROBABILITY: f64 = 0.90;

@@ -2,6 +2,29 @@ use super::rating::Rating;
 
 const WEIGHT_SCALE: u32 = 100;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AttributeKind {
+    Velocidade,
+    Finalizacao,
+    Passe,
+    Drible,
+    Defesa,
+    Fisico,
+    Goleiro,
+}
+
+impl AttributeKind {
+    pub const ALL: [Self; 7] = [
+        Self::Velocidade,
+        Self::Finalizacao,
+        Self::Passe,
+        Self::Drible,
+        Self::Defesa,
+        Self::Fisico,
+        Self::Goleiro,
+    ];
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Attributes {
     pub velocidade: Rating,
@@ -26,6 +49,19 @@ pub struct AttributeWeights {
 
 impl AttributeWeights {
     #[must_use]
+    pub const fn get(&self, kind: AttributeKind) -> u16 {
+        match kind {
+            AttributeKind::Velocidade => self.velocidade,
+            AttributeKind::Finalizacao => self.finalizacao,
+            AttributeKind::Passe => self.passe,
+            AttributeKind::Drible => self.drible,
+            AttributeKind::Defesa => self.defesa,
+            AttributeKind::Fisico => self.fisico,
+            AttributeKind::Goleiro => self.goleiro,
+        }
+    }
+
+    #[must_use]
     pub const fn total(&self) -> u16 {
         self.velocidade
             + self.finalizacao
@@ -38,6 +74,39 @@ impl AttributeWeights {
 }
 
 impl Attributes {
+    #[must_use]
+    pub const fn get(&self, kind: AttributeKind) -> Rating {
+        match kind {
+            AttributeKind::Velocidade => self.velocidade,
+            AttributeKind::Finalizacao => self.finalizacao,
+            AttributeKind::Passe => self.passe,
+            AttributeKind::Drible => self.drible,
+            AttributeKind::Defesa => self.defesa,
+            AttributeKind::Fisico => self.fisico,
+            AttributeKind::Goleiro => self.goleiro,
+        }
+    }
+
+    pub fn raise(&mut self, kind: AttributeKind) -> bool {
+        let Ok(raised) = Rating::new(self.get(kind).value() + 1) else {
+            return false;
+        };
+        *self.field_mut(kind) = raised;
+        true
+    }
+
+    const fn field_mut(&mut self, kind: AttributeKind) -> &mut Rating {
+        match kind {
+            AttributeKind::Velocidade => &mut self.velocidade,
+            AttributeKind::Finalizacao => &mut self.finalizacao,
+            AttributeKind::Passe => &mut self.passe,
+            AttributeKind::Drible => &mut self.drible,
+            AttributeKind::Defesa => &mut self.defesa,
+            AttributeKind::Fisico => &mut self.fisico,
+            AttributeKind::Goleiro => &mut self.goleiro,
+        }
+    }
+
     #[must_use]
     pub fn weighted_overall(&self, weights: &AttributeWeights) -> Rating {
         let weighted: u32 = [
@@ -59,7 +128,17 @@ impl Attributes {
 
 #[cfg(test)]
 mod tests {
-    use super::{AttributeWeights, Attributes};
+    use super::{AttributeKind, AttributeWeights, Attributes};
+
+    #[test]
+    fn raise_adds_one_point_up_to_the_maximum() {
+        let mut attributes = uniform(98);
+        assert!(attributes.raise(AttributeKind::Passe));
+        assert_eq!(attributes.get(AttributeKind::Passe).value(), 99);
+        assert!(!attributes.raise(AttributeKind::Passe));
+        assert_eq!(attributes.get(AttributeKind::Passe).value(), 99);
+        assert_eq!(attributes.get(AttributeKind::Drible).value(), 98);
+    }
     use crate::domain::rating::Rating;
 
     fn uniform(value: u8) -> Attributes {

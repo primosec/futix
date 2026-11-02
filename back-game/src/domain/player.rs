@@ -1,10 +1,15 @@
-use std::fmt;
+use std::{cmp::Reverse, fmt};
 
 use uuid::Uuid;
 
-use super::{attributes::Attributes, position::Position, rating::Rating};
+use super::{
+    attributes::{AttributeKind, Attributes},
+    position::Position,
+    rating::Rating,
+};
 
 pub const MAX_NAME_LENGTH: usize = 80;
+const MAX_IMPROVEMENT_PASSES: usize = 99;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(Uuid);
@@ -26,6 +31,7 @@ impl fmt::Display for PlayerId {
         self.0.fmt(formatter)
     }
 }
+
 pub const MIN_AGE: u8 = 15;
 pub const MAX_AGE: u8 = 50;
 
@@ -143,6 +149,34 @@ impl Player {
         }
     }
 
+    pub fn improve(&mut self) -> bool {
+        let current = self.overall().value();
+        if current >= Rating::MAX {
+            return false;
+        }
+        let target = current + 1;
+        let weights = self.positions.primary().overall_weights();
+        let mut kinds: Vec<AttributeKind> = AttributeKind::ALL
+            .into_iter()
+            .filter(|kind| weights.get(*kind) > 0)
+            .collect();
+        kinds.sort_by_key(|kind| Reverse(weights.get(*kind)));
+
+        for _ in 0..MAX_IMPROVEMENT_PASSES {
+            let mut raised = false;
+            for kind in &kinds {
+                raised |= self.attributes.raise(*kind);
+                if self.overall().value() >= target {
+                    return true;
+                }
+            }
+            if !raised {
+                return false;
+            }
+        }
+        false
+    }
+
     fn weighted_overall(&self, position: Position) -> Rating {
         self.attributes
             .weighted_overall(&position.overall_weights())
@@ -153,6 +187,51 @@ impl Player {
 mod tests {
     use super::{MAX_NAME_LENGTH, Player, PlayerError, Positions};
     use crate::domain::{attributes::Attributes, position::Position, rating::Rating};
+
+    fn uniform_striker(value: u8) -> Player {
+        let rating = Rating::new(value).expect("valid rating");
+        let attributes = Attributes {
+            velocidade: rating,
+            finalizacao: rating,
+            passe: rating,
+            drible: rating,
+            defesa: rating,
+            fisico: rating,
+            goleiro: rating,
+        };
+        Player::new(
+            "Atacante",
+            Positions::new(Position::Ata, []),
+            attributes,
+            24,
+        )
+        .expect("valid player")
+    }
+
+    #[test]
+    fn improve_raises_the_overall_by_one_starting_with_the_heaviest_attribute() {
+        let mut player = uniform_striker(70);
+        assert!(player.improve());
+        assert_eq!(player.overall().value(), 71);
+        assert_eq!(player.attributes().finalizacao.value(), 71);
+        assert_eq!(player.attributes().defesa.value(), 70);
+    }
+
+    #[test]
+    fn improve_keeps_working_across_many_points() {
+        let mut player = uniform_striker(60);
+        for expected in 61..=80 {
+            assert!(player.improve());
+            assert_eq!(player.overall().value(), expected);
+        }
+    }
+
+    #[test]
+    fn improve_stops_at_the_maximum() {
+        let mut player = uniform_striker(99);
+        assert!(!player.improve());
+        assert_eq!(player.overall().value(), 99);
+    }
 
     fn rating(value: u8) -> Rating {
         Rating::new(value).expect("valid rating")

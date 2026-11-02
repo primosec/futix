@@ -63,7 +63,7 @@ Dentro de `back-game/`, com o arquivo da EA em `players/`:
 cargo run --release --bin simulate_league -- ..\players\male_players.csv "Premier League" 1 20
 ```
 
-Argumentos: arquivo, liga (como está na base da EA), semente e número de temporadas. Mostra médias por jogo (gols, chances, chutes no gol, lesões), resultados, o efeito das táticas, a correlação entre força do elenco e pontos e a tabela média por temporada. É a ferramenta de calibração do motor.
+Argumentos: arquivo, liga (como está na base da EA), semente e número de temporadas seguidas. Cada temporada tem tabela de turno e returno, escalação da IA, cansaço, lesões e evolução por XP. Mostra médias por jogo, resultados, o efeito das táticas, a condição dos titulares, as lesões, o rodízio por posição, a evolução dos jogadores, a correlação entre força do elenco e pontos e a tabela média. É a ferramenta de calibração do motor.
 
 ## Verificação do backend
 

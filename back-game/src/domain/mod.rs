@@ -1,10 +1,13 @@
 pub mod attributes;
 pub mod condition;
 pub mod engine;
+pub mod fixtures;
 pub mod formation;
 pub mod injury;
 pub mod player;
 pub mod position;
+pub mod progression;
 pub mod rating;
+pub mod roster;
 pub mod tactic;
 pub mod team;
