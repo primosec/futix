@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT c.id, c.name, c.division, u.display_name AS \"coach_name?\"\n        FROM clubs c\n        LEFT JOIN users u ON u.id = c.coach_id\n        WHERE c.league_id = $1\n        ORDER BY c.division, c.name\n        ",
+  "query": "\n        SELECT c.id, c.name, c.division, c.source_league, c.coach_id, u.display_name AS \"coach_name?\"\n        FROM clubs c\n        LEFT JOIN users u ON u.id = c.coach_id\n        WHERE c.league_id = $1\n        ORDER BY c.division, c.name\n        ",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,28 @@
       },
       {
         "ordinal": 3,
+        "name": "source_league",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "source_league"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "coach_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "coach_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "coach_name?",
         "type_info": "Text",
         "origin": {
@@ -57,8 +79,10 @@
       false,
       false,
       false,
+      true,
+      true,
       false
     ]
   },
-  "hash": "a0155dd60833e3cf140e14e9152c089a2e946f58952bb21f141b3af2d9f5e2b2"
+  "hash": "bd9a76fe2d357b2a6875d0bf4442a93f79d729f8dfcccf7a54fb3c5725ad728c"
 }

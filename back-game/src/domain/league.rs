@@ -11,6 +11,8 @@ pub enum LeagueError {
     InvalidName,
     #[error("unknown club mode")]
     UnknownMode,
+    #[error("unknown league status")]
+    UnknownStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -75,6 +77,33 @@ impl LeagueName {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LeagueStatus {
+    Setup,
+    Preparation,
+    Season,
+}
+
+impl LeagueStatus {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Setup => "setup",
+            Self::Preparation => "preparation",
+            Self::Season => "season",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, LeagueError> {
+        match raw {
+            "setup" => Ok(Self::Setup),
+            "preparation" => Ok(Self::Preparation),
+            "season" => Ok(Self::Season),
+            _ => Err(LeagueError::UnknownStatus),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClubMode {
     Real,
     Base,
@@ -100,7 +129,7 @@ impl ClubMode {
 
 #[cfg(test)]
 mod tests {
-    use super::{CODE_ALPHABET, ClubMode, LeagueCode, LeagueError, LeagueName};
+    use super::{CODE_ALPHABET, ClubMode, LeagueCode, LeagueError, LeagueName, LeagueStatus};
 
     #[test]
     fn codes_are_normalized_before_validation() {
@@ -147,6 +176,21 @@ mod tests {
         assert_eq!(
             LeagueName::parse(&"x".repeat(41)),
             Err(LeagueError::InvalidName)
+        );
+    }
+
+    #[test]
+    fn statuses_round_trip_through_text() {
+        for status in [
+            LeagueStatus::Setup,
+            LeagueStatus::Preparation,
+            LeagueStatus::Season,
+        ] {
+            assert_eq!(LeagueStatus::parse(status.as_str()), Ok(status));
+        }
+        assert_eq!(
+            LeagueStatus::parse("pausada"),
+            Err(LeagueError::UnknownStatus)
         );
     }
 

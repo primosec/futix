@@ -1,35 +1,33 @@
 use std::collections::BTreeMap;
 
-use rand::{SeedableRng, rngs::ChaCha8Rng};
+use rand::rngs::ChaCha8Rng;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{
     accounts::CurrentUser,
-    convert::{self, DataError},
+    convert::DataError,
+    squads::{self, PlannedPlayer},
 };
 use crate::{
     domain::{
-        economy::{STRENGTH_PLAYERS, squad_strength},
-        formation::Formation,
-        league::{ClubMode, LeagueCode, LeagueError, LeagueName},
+        league::{ClubMode, LeagueCode, LeagueError, LeagueName, LeagueStatus},
         player::{Player, PlayerError},
-        progression::Progress,
-        roster::MIN_SQUAD,
-        setup::{self, Candidate, Pyramid, SetupError},
+        setup::{self, Candidate, DIVISION_CLUBS},
     },
     repositories::{
         self,
         catalog::{self, CatalogPlayerRow},
         leagues,
-        world::{self, NewPlayer},
+        world::{self, NewClub},
     },
     security::{self, SecurityError},
 };
 
 pub const MAX_MEMBERS: i64 = 40;
 const CODE_ATTEMPTS: usize = 5;
-const SETUP_FORMATION: Formation = Formation::F442;
+
+type CatalogSquad = Vec<(Uuid, Player)>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LeaguesError {
@@ -41,10 +39,26 @@ pub enum LeaguesError {
     AlreadyMember,
     #[error("the league is full")]
     Full,
-    #[error("the source league is not supported")]
+    #[error("the source league is not in the catalog")]
     UnsupportedLeague,
-    #[error(transparent)]
-    Setup(#[from] SetupError),
+    #[error("only the league owner can do this")]
+    NotOwner,
+    #[error("the league is no longer being set up")]
+    NotInSetup,
+    #[error("the club already has a coach")]
+    ClubTaken,
+    #[error("the user already coaches a club in this league")]
+    AlreadyHasClub,
+    #[error("the club has a coach and cannot be replaced")]
+    ClubHasCoach,
+    #[error("this team is already in the league")]
+    ClubAlreadyInLeague,
+    #[error("another club in the league has this name")]
+    ClubNameTaken,
+    #[error("the division already has its clubs")]
+    DivisionFull,
+    #[error("the team is not in the catalog")]
+    UnknownTeam,
     #[error("could not find a free league code")]
     CodeExhausted,
     #[error(transparent)]
@@ -64,43 +78,33 @@ pub struct League {
     pub name: String,
     pub mode: ClubMode,
     pub source_league: String,
+    pub status: LeagueStatus,
     pub is_owner: bool,
     pub members: i64,
+    pub missing_first: i64,
+    pub missing_second: i64,
 }
 
 impl League {
     fn from_row(row: leagues::LeagueRow, viewer: Uuid) -> Result<Self, LeaguesError> {
+        let full = i64::try_from(DIVISION_CLUBS).unwrap_or(i64::MAX);
         Ok(Self {
             id: row.id,
             code: LeagueCode::parse(&row.code)?,
             name: row.name,
             mode: ClubMode::parse(&row.mode)?,
             source_league: row.source_league,
+            status: LeagueStatus::parse(&row.status)?,
             is_owner: row.owner_id == viewer,
             members: row.members,
+            missing_first: (full - row.first_clubs).max(0),
+            missing_second: (full - row.second_clubs).max(0),
         })
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Club {
-    pub id: Uuid,
-    pub name: String,
-    pub division: i16,
-    pub coach: Option<String>,
-    pub players: usize,
-    pub strength: f64,
-}
-
-struct PlannedPlayer {
-    catalog_id: Option<Uuid>,
-    player: Player,
-    progress: Progress,
-}
-
 struct PlannedClub {
-    name: String,
-    division: i16,
+    club: NewClub,
     players: Vec<PlannedPlayer>,
 }
 
@@ -112,12 +116,23 @@ pub async fn create(
     mode: ClubMode,
     source_league: &str,
 ) -> Result<League, LeaguesError> {
-    let pyramid = setup::pyramid(source_league).ok_or(LeaguesError::UnsupportedLeague)?;
-    let leagues_in_pyramid: Vec<String> =
-        pyramid.leagues().into_iter().map(str::to_owned).collect();
-    let rows = catalog::players_in_leagues(pool, &leagues_in_pyramid).await?;
-    let mut rng = ChaCha8Rng::from_seed(security::random_bytes()?);
-    let planned = plan_world(pyramid, rows, mode, &mut rng)?;
+    let pyramid = setup::pyramid(source_league);
+    let levels: [Option<&str>; 3] = [
+        Some(source_league),
+        pyramid.map(|pyramid| pyramid.second),
+        pyramid.and_then(|pyramid| pyramid.third),
+    ];
+    let names: Vec<String> = levels
+        .iter()
+        .flatten()
+        .map(|name| (*name).to_owned())
+        .collect();
+    let rows = catalog::players_in_leagues(pool, &names).await?;
+    if !rows.iter().any(|row| row.league == source_league) {
+        return Err(LeaguesError::UnsupportedLeague);
+    }
+    let mut rng = squads::rng()?;
+    let planned = plan_world(levels, &rows, mode, &mut rng)?;
 
     for _ in 0..CODE_ATTEMPTS {
         let code = LeagueCode::from_random(security::random_bytes()?);
@@ -127,7 +142,7 @@ pub async fn create(
             code.as_str(),
             name.as_str(),
             mode.as_str(),
-            pyramid.first,
+            source_league,
             owner.id,
         )
         .await
@@ -146,24 +161,17 @@ pub async fn create(
 }
 
 fn plan_world(
-    pyramid: Pyramid,
-    rows: Vec<CatalogPlayerRow>,
+    levels: [Option<&str>; 3],
+    rows: &[CatalogPlayerRow],
     mode: ClubMode,
     rng: &mut ChaCha8Rng,
 ) -> Result<Vec<PlannedClub>, LeaguesError> {
-    let mut teams: BTreeMap<(String, String), Vec<(Uuid, Player)>> = BTreeMap::new();
+    let mut teams: BTreeMap<(String, String), CatalogSquad> = BTreeMap::new();
     for row in rows {
-        let player = convert::player(
-            &row.name,
-            row.age,
-            &row.primary_position,
-            &row.alternative_positions,
-            row.ratings,
-        )?;
         teams
-            .entry((row.league, row.team))
+            .entry((row.league.clone(), row.team.clone()))
             .or_default()
-            .push((row.id, player));
+            .push(squads::catalog_player(row)?);
     }
 
     let level = |league: Option<&str>| -> Vec<Candidate> {
@@ -173,80 +181,50 @@ fn plan_world(
                 .filter(|((name, _), _)| name == league)
                 .map(|((_, team), squad)| Candidate {
                     name: team.clone(),
-                    strength: squad_strength(squad.iter().map(|(_, player)| player.overall())),
+                    strength: squads::strength(squad.iter().map(|(_, player)| player)),
                 })
                 .collect()
         })
     };
-    let divisions = setup::split_divisions(
-        level(Some(pyramid.first)),
-        level(Some(pyramid.second)),
-        level(pyramid.third),
-    )?;
+    let [first, second, third] = levels;
+    let divisions = setup::split_divisions(level(first), level(second), level(third));
 
+    let mut by_team: BTreeMap<String, ((String, String), CatalogSquad)> = teams
+        .into_iter()
+        .map(|((league, team), squad)| (team.clone(), ((league, team), squad)))
+        .collect();
     let chosen: Vec<(String, i16)> = divisions
         .first
         .into_iter()
         .map(|club| (club.name, 1))
         .chain(divisions.second.into_iter().map(|club| (club.name, 2)))
         .collect();
-
-    let mut by_name: BTreeMap<String, Vec<(Uuid, Player)>> = teams
-        .into_iter()
-        .map(|((_, team), squad)| (team, squad))
-        .collect();
-
-    match mode {
-        ClubMode::Real => chosen
-            .into_iter()
-            .map(|(name, division)| {
-                let squad = by_name.remove(&name).unwrap_or_default();
-                let existing: Vec<Player> =
-                    squad.iter().map(|(_, player)| player.clone()).collect();
-                let mut players: Vec<PlannedPlayer> = squad
-                    .into_iter()
-                    .map(|(catalog_id, player)| PlannedPlayer {
-                        progress: Progress::rolled_for(&player, rng),
-                        catalog_id: Some(catalog_id),
-                        player,
-                    })
-                    .collect();
-                for (player, progress) in
-                    setup::call_ups(&existing, MIN_SQUAD, SETUP_FORMATION, rng)?
-                {
-                    players.push(PlannedPlayer {
-                        catalog_id: None,
-                        player,
-                        progress,
-                    });
-                }
-                Ok(PlannedClub {
-                    name,
-                    division,
-                    players,
-                })
-            })
-            .collect(),
-        ClubMode::Base => {
-            let squads = setup::base_squads(chosen.len(), rng)?;
-            Ok(chosen
-                .into_iter()
-                .zip(squads)
-                .map(|((name, division), squad)| PlannedClub {
-                    name,
-                    division,
-                    players: squad
-                        .into_iter()
-                        .map(|(player, progress)| PlannedPlayer {
-                            catalog_id: None,
-                            player,
-                            progress,
-                        })
-                        .collect(),
-                })
-                .collect())
-        }
+    let mut base_squads = match mode {
+        ClubMode::Real => Vec::new(),
+        ClubMode::Base => setup::base_squads(chosen.len(), rng)?,
     }
+    .into_iter();
+
+    let mut planned = Vec::with_capacity(chosen.len());
+    for (name, division) in chosen {
+        let Some(((source_league, source_team), squad)) = by_team.remove(&name) else {
+            continue;
+        };
+        let players = match mode {
+            ClubMode::Real => squads::real(squad, rng)?,
+            ClubMode::Base => squads::base(base_squads.next().unwrap_or_default()),
+        };
+        planned.push(PlannedClub {
+            club: NewClub {
+                name,
+                division,
+                source_league,
+                source_team,
+            },
+            players,
+        });
+    }
+    Ok(planned)
 }
 
 async fn insert_world(
@@ -254,34 +232,16 @@ async fn insert_world(
     league_id: Uuid,
     planned: &[PlannedClub],
 ) -> Result<(), LeaguesError> {
-    let names: Vec<String> = planned.iter().map(|club| club.name.clone()).collect();
-    let divisions: Vec<i16> = planned.iter().map(|club| club.division).collect();
-    let ids: BTreeMap<String, Uuid> =
-        world::insert_clubs(connection, league_id, &names, &divisions)
-            .await?
-            .into_iter()
-            .map(|(id, name)| (name, id))
-            .collect();
-
+    let clubs: Vec<NewClub> = planned.iter().map(|entry| entry.club.clone()).collect();
+    let ids: BTreeMap<String, Uuid> = world::insert_clubs(connection, league_id, &clubs)
+        .await?
+        .into_iter()
+        .map(|(id, name)| (name, id))
+        .collect();
     let mut players = Vec::new();
-    for club in planned {
-        let Some(club_id) = ids.get(&club.name).copied() else {
-            continue;
-        };
-        for planned_player in &club.players {
-            let player = &planned_player.player;
-            let (primary_position, alternative_positions) = convert::position_codes(player);
-            players.push(NewPlayer {
-                club_id,
-                catalog_player_id: planned_player.catalog_id,
-                name: player.name().to_owned(),
-                age: i16::from(player.age()),
-                primary_position,
-                alternative_positions,
-                ratings: convert::ratings(player.attributes()),
-                ceiling: i16::from(planned_player.progress.ceiling().value()),
-                academy_seasons: i16::from(planned_player.progress.academy_seasons()),
-            });
+    for entry in planned {
+        if let Some(club_id) = ids.get(&entry.club.name).copied() {
+            players.extend(squads::new_players(club_id, &entry.players));
         }
     }
     world::insert_players(connection, league_id, &players).await?;
@@ -322,52 +282,4 @@ pub async fn list(pool: &PgPool, user: &CurrentUser) -> Result<Vec<League>, Leag
         .into_iter()
         .map(|row| League::from_row(row, user.id))
         .collect()
-}
-
-pub async fn clubs(
-    pool: &PgPool,
-    user: &CurrentUser,
-    league_id: Uuid,
-) -> Result<Vec<Club>, LeaguesError> {
-    let league = find(pool, user, league_id).await?;
-    let mut squads: BTreeMap<Uuid, Vec<Player>> = BTreeMap::new();
-    for row in world::squads(pool, league.id).await? {
-        let player = convert::player(
-            &row.name,
-            row.age,
-            &row.primary_position,
-            &row.alternative_positions,
-            row.ratings,
-        )?;
-        squads.entry(row.club_id).or_default().push(player);
-    }
-
-    let mut clubs: Vec<Club> = world::clubs(pool, league.id)
-        .await?
-        .into_iter()
-        .map(|row| {
-            let squad = squads.remove(&row.id).unwrap_or_default();
-            Club {
-                id: row.id,
-                name: row.name,
-                division: row.division,
-                coach: row.coach_name,
-                players: squad.len(),
-                strength: average_strength(&squad),
-            }
-        })
-        .collect();
-    clubs.sort_by(|a, b| {
-        a.division
-            .cmp(&b.division)
-            .then_with(|| b.strength.total_cmp(&a.strength))
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Ok(clubs)
-}
-
-fn average_strength(squad: &[Player]) -> f64 {
-    let total = squad_strength(squad.iter().map(Player::overall));
-    let players = u32::try_from(STRENGTH_PLAYERS).unwrap_or(1);
-    (f64::from(total) / f64::from(players) * 10.0).round() / 10.0
 }

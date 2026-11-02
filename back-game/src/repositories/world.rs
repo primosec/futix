@@ -16,12 +16,33 @@ pub struct NewPlayer {
     pub academy_seasons: i16,
 }
 
+pub const NAME_CONSTRAINT: &str = "uq_clubs_league_name";
+pub const SOURCE_CONSTRAINT: &str = "uq_clubs_league_source";
+pub const COACH_CONSTRAINT: &str = "uq_clubs_league_coach";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewClub {
+    pub name: String,
+    pub division: i16,
+    pub source_league: String,
+    pub source_team: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClubRow {
     pub id: Uuid,
     pub name: String,
     pub division: i16,
+    pub source_league: Option<String>,
+    pub coach_id: Option<Uuid>,
     pub coach_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClubLock {
+    pub id: Uuid,
+    pub division: i16,
+    pub coach_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,18 +58,28 @@ pub struct SquadRow {
 pub async fn insert_clubs(
     connection: &mut PgConnection,
     league_id: Uuid,
-    names: &[String],
-    divisions: &[i16],
+    clubs: &[NewClub],
 ) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+    let names: Vec<String> = clubs.iter().map(|club| club.name.clone()).collect();
+    let divisions: Vec<i16> = clubs.iter().map(|club| club.division).collect();
+    let leagues: Vec<String> = clubs
+        .iter()
+        .map(|club| club.source_league.clone())
+        .collect();
+    let teams: Vec<String> = clubs.iter().map(|club| club.source_team.clone()).collect();
     let rows = sqlx::query!(
         r#"
-        INSERT INTO clubs (league_id, name, division)
-        SELECT $1, name, division FROM UNNEST($2::text[], $3::int2[]) AS input (name, division)
+        INSERT INTO clubs (league_id, name, division, source_league, source_team)
+        SELECT $1, name, division, source_league, source_team
+        FROM UNNEST($2::text[], $3::int2[], $4::text[], $5::text[])
+            AS input (name, division, source_league, source_team)
         RETURNING id, name
         "#,
         league_id,
-        names,
-        divisions,
+        &names,
+        &divisions,
+        &leagues,
+        &teams,
     )
     .fetch_all(connection)
     .await?;
@@ -174,7 +205,7 @@ pub async fn clubs(
     sqlx::query_as!(
         ClubRow,
         r#"
-        SELECT c.id, c.name, c.division, u.display_name AS "coach_name?"
+        SELECT c.id, c.name, c.division, c.source_league, c.coach_id, u.display_name AS "coach_name?"
         FROM clubs c
         LEFT JOIN users u ON u.id = c.coach_id
         WHERE c.league_id = $1
@@ -222,4 +253,106 @@ pub async fn squads(
             },
         })
         .collect())
+}
+
+pub async fn lock_club(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    club_id: Uuid,
+) -> Result<Option<ClubLock>, sqlx::Error> {
+    sqlx::query_as!(
+        ClubLock,
+        "SELECT id, division, coach_id FROM clubs WHERE league_id = $1 AND id = $2 FOR UPDATE",
+        league_id,
+        club_id,
+    )
+    .fetch_optional(connection)
+    .await
+}
+
+pub async fn change_source(
+    connection: &mut PgConnection,
+    club_id: Uuid,
+    club: &NewClub,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE clubs SET name = $2, source_league = $3, source_team = $4 WHERE id = $1",
+        club_id,
+        club.name,
+        club.source_league,
+        club.source_team,
+    )
+    .execute(connection)
+    .await
+    .map(|_| ())
+}
+
+pub async fn delete_squad(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    club_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM players WHERE league_id = $1 AND club_id = $2",
+        league_id,
+        club_id,
+    )
+    .execute(connection)
+    .await
+    .map(|_| ())
+}
+
+pub async fn count_division(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    division: i16,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM clubs WHERE league_id = $1 AND division = $2"#,
+        league_id,
+        division,
+    )
+    .fetch_one(connection)
+    .await
+}
+
+pub async fn claim(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    club_id: Uuid,
+    coach_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        UPDATE clubs SET coach_id = $3
+        WHERE league_id = $1 AND id = $2 AND coach_id IS NULL
+        "#,
+        league_id,
+        club_id,
+        coach_id,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub async fn has_source(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    source_league: &str,
+    source_team: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM clubs
+            WHERE league_id = $1 AND source_league = $2 AND source_team = $3
+        ) AS "taken!"
+        "#,
+        league_id,
+        source_league,
+        source_team,
+    )
+    .fetch_one(connection)
+    .await
 }

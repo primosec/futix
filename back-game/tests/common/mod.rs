@@ -238,7 +238,16 @@ pub async fn signed_up(db: &TestDb, app: &Router, email: &str, role: Role) -> St
 
 pub const SEEDED_LEAGUE: &str = "Bundesliga";
 
-pub async fn seed_catalog(pool: &PgPool) {
+pub struct FakeLeague {
+    pub league: &'static str,
+    pub prefix: &'static str,
+    pub teams: i32,
+    pub base: i32,
+    pub squad: i32,
+    pub first_id: i32,
+}
+
+pub async fn seed_league(pool: &PgPool, fake: &FakeLeague) {
     sqlx::query(
         r"
         INSERT INTO catalog_players (
@@ -247,28 +256,60 @@ pub async fn seed_catalog(pool: &PgPool) {
             overall, ea_overall, nation, league, team
         )
         SELECT
-            l.first_id + t * 100 + p.slot,
-            'Jogador ' || l.prefix || t || '-' || p.slot,
+            $5 + t * 100 + p.slot,
+            'Jogador ' || $2 || t || '-' || p.slot,
             25,
             p.position,
             v.rating, v.rating, v.rating, v.rating, v.rating, v.rating,
             CASE WHEN p.position = 'GOL' THEN v.rating ELSE 10 END,
-            v.rating, v.rating, 'Alemanha', l.league, l.prefix || ' ' || lpad(t::text, 2, '0')
-        FROM (VALUES
-            ('Bundesliga', 'A', 18, 80, 16, 100000),
-            ('Bundesliga 2', 'B', 18, 70, 16, 200000),
-            ('3. Liga', 'C', 5, 62, 12, 300000)
-        ) AS l (league, prefix, teams, base, squad, first_id)
-        CROSS JOIN LATERAL generate_series(1, l.teams) AS t
+            v.rating, v.rating, 'Teste', $1, $2 || ' ' || lpad(t::text, 2, '0')
+        FROM generate_series(1, $3) AS t
         CROSS JOIN LATERAL unnest(ARRAY[
             'GOL', 'LD', 'ZAG', 'ZAG', 'LE', 'VOL', 'MC', 'MC',
             'MEI', 'PD', 'PE', 'ATA', 'ATA', 'GOL', 'ZAG', 'MC'
         ]) WITH ORDINALITY AS p (position, slot)
-        CROSS JOIN LATERAL (SELECT (l.base - t)::smallint AS rating) AS v
-        WHERE p.slot <= l.squad
+        CROSS JOIN LATERAL (SELECT ($4 - t)::smallint AS rating) AS v
+        WHERE p.slot <= $6
         ",
     )
+    .bind(fake.league)
+    .bind(fake.prefix)
+    .bind(fake.teams)
+    .bind(fake.base)
+    .bind(fake.first_id)
+    .bind(fake.squad)
     .execute(pool)
     .await
-    .expect("seed the catalog");
+    .expect("seed a fake league");
+}
+
+pub async fn seed_catalog(pool: &PgPool) {
+    for fake in [
+        FakeLeague {
+            league: "Bundesliga",
+            prefix: "A",
+            teams: 18,
+            base: 80,
+            squad: 16,
+            first_id: 100_000,
+        },
+        FakeLeague {
+            league: "Bundesliga 2",
+            prefix: "B",
+            teams: 18,
+            base: 70,
+            squad: 16,
+            first_id: 200_000,
+        },
+        FakeLeague {
+            league: "3. Liga",
+            prefix: "C",
+            teams: 5,
+            base: 62,
+            squad: 12,
+            first_id: 300_000,
+        },
+    ] {
+        seed_league(pool, &fake).await;
+    }
 }

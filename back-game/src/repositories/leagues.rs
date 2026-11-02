@@ -10,8 +10,18 @@ pub struct LeagueRow {
     pub name: String,
     pub mode: String,
     pub source_league: String,
+    pub status: String,
     pub owner_id: Uuid,
     pub members: i64,
+    pub first_clubs: i64,
+    pub second_clubs: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupLock {
+    pub owner_id: Uuid,
+    pub status: String,
+    pub mode: String,
 }
 
 pub async fn insert(
@@ -92,8 +102,11 @@ pub async fn find_for_member(
             l.name,
             l.mode,
             l.source_league,
+            l.status,
             l.owner_id,
-            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!"
+            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!",
+            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS "first_clubs!",
+            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS "second_clubs!"
         FROM leagues l
         JOIN league_members m ON m.league_id = l.id
         WHERE l.id = $1 AND m.user_id = $2
@@ -118,8 +131,11 @@ pub async fn list_for_member(
             l.name,
             l.mode,
             l.source_league,
+            l.status,
             l.owner_id,
-            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!"
+            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!",
+            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS "first_clubs!",
+            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS "second_clubs!"
         FROM leagues l
         JOIN league_members m ON m.league_id = l.id
         WHERE m.user_id = $1
@@ -128,5 +144,18 @@ pub async fn list_for_member(
         user_id,
     )
     .fetch_all(executor)
+    .await
+}
+
+pub async fn lock_for_setup(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+) -> Result<Option<SetupLock>, sqlx::Error> {
+    sqlx::query_as!(
+        SetupLock,
+        "SELECT owner_id, status, mode FROM leagues WHERE id = $1 FOR UPDATE",
+        league_id,
+    )
+    .fetch_optional(connection)
     .await
 }

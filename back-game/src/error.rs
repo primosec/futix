@@ -80,6 +80,7 @@ impl From<LeagueError> for AppError {
             LeagueError::InvalidCode => "invalid_code",
             LeagueError::InvalidName => "invalid_league_name",
             LeagueError::UnknownMode => "invalid_mode",
+            LeagueError::UnknownStatus => "invalid_status",
         })
     }
 }
@@ -108,7 +109,15 @@ impl From<LeaguesError> for AppError {
             LeaguesError::AlreadyMember => Self::Conflict("already_member"),
             LeaguesError::Full => Self::Conflict("league_full"),
             LeaguesError::UnsupportedLeague => Self::Unprocessable("unsupported_league"),
-            LeaguesError::Setup(_) => Self::Unprocessable("not_enough_clubs"),
+            LeaguesError::NotOwner => Self::Forbidden,
+            LeaguesError::NotInSetup => Self::Conflict("league_not_in_setup"),
+            LeaguesError::ClubTaken => Self::Conflict("club_taken"),
+            LeaguesError::AlreadyHasClub => Self::Conflict("already_has_club"),
+            LeaguesError::ClubHasCoach => Self::Conflict("club_has_coach"),
+            LeaguesError::ClubAlreadyInLeague => Self::Conflict("club_already_in_league"),
+            LeaguesError::ClubNameTaken => Self::Conflict("club_name_taken"),
+            LeaguesError::DivisionFull => Self::Conflict("division_full"),
+            LeaguesError::UnknownTeam => Self::Unprocessable("unknown_team"),
             LeaguesError::CodeExhausted
             | LeaguesError::Data(_)
             | LeaguesError::Player(_)

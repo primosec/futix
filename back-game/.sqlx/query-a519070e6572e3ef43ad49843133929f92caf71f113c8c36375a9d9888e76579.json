@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE clubs SET coach_id = $3\n        WHERE league_id = $1 AND id = $2 AND coach_id IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a519070e6572e3ef43ad49843133929f92caf71f113c8c36375a9d9888e76579"
+}

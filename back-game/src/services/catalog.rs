@@ -1,8 +1,16 @@
+use std::collections::BTreeMap;
+
 use sqlx::PgPool;
 
-use super::convert::{self, DataError};
+use super::{
+    convert::{self, DataError},
+    squads,
+};
 use crate::{
-    domain::setup::{self, Candidate, PYRAMIDS, Pyramid},
+    domain::{
+        player::Player,
+        setup::{self, Candidate, Pyramid},
+    },
     import::ea::ImportedPlayer,
     repositories::catalog::{self, CatalogEntry},
 };
@@ -18,10 +26,19 @@ pub enum CatalogError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AvailableLeague {
-    pub pyramid: Pyramid,
+pub struct SourceLeague {
+    pub name: String,
+    pub pyramid: Option<Pyramid>,
     pub clubs: usize,
-    pub available: bool,
+    pub missing_first: usize,
+    pub missing_second: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CatalogTeam {
+    pub name: String,
+    pub players: usize,
+    pub strength: f64,
 }
 
 #[tracing::instrument(skip_all, fields(players = players.len()))]
@@ -37,40 +54,69 @@ pub async fn import(pool: &PgPool, players: &[ImportedPlayer]) -> Result<u64, Ca
     Ok(saved)
 }
 
-pub async fn available_leagues(pool: &PgPool) -> Result<Vec<AvailableLeague>, CatalogError> {
-    let leagues: Vec<String> = PYRAMIDS
-        .iter()
-        .flat_map(|pyramid| pyramid.leagues())
-        .map(str::to_owned)
-        .collect();
-    let sizes = catalog::team_sizes(pool, &leagues).await?;
-    Ok(PYRAMIDS
-        .into_iter()
-        .map(|pyramid| {
-            let level = |league: Option<&str>| -> Vec<Candidate> {
-                league.map_or_else(Vec::new, |league| {
-                    sizes
-                        .iter()
-                        .filter(|(name, _, _)| name == league)
-                        .map(|(_, team, _)| Candidate {
-                            name: team.clone(),
-                            strength: 0,
-                        })
-                        .collect()
-                })
-            };
-            let first = level(Some(pyramid.first));
+pub async fn source_leagues(pool: &PgPool) -> Result<Vec<SourceLeague>, CatalogError> {
+    let sizes = catalog::all_team_sizes(pool).await?;
+    let mut teams_by_league: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (league, team, _) in &sizes {
+        teams_by_league.entry(league).or_default().push(team);
+    }
+    let level = |league: Option<&str>| -> Vec<Candidate> {
+        league
+            .and_then(|league| teams_by_league.get(league))
+            .map_or_else(Vec::new, |teams| {
+                teams
+                    .iter()
+                    .map(|team| Candidate {
+                        name: (*team).to_owned(),
+                        strength: 0,
+                    })
+                    .collect()
+            })
+    };
+    Ok(teams_by_league
+        .keys()
+        .map(|league| {
+            let pyramid = setup::pyramid(league);
+            let first = level(Some(league));
             let clubs = first.len();
-            let available =
-                setup::split_divisions(first, level(Some(pyramid.second)), level(pyramid.third))
-                    .is_ok();
-            AvailableLeague {
+            let (missing_first, missing_second) = setup::split_divisions(
+                first,
+                level(pyramid.map(|pyramid| pyramid.second)),
+                level(pyramid.and_then(|pyramid| pyramid.third)),
+            )
+            .missing();
+            SourceLeague {
+                name: (*league).to_owned(),
                 pyramid,
                 clubs,
-                available,
+                missing_first,
+                missing_second,
             }
         })
         .collect())
+}
+
+pub async fn teams(pool: &PgPool, league: &str) -> Result<Vec<CatalogTeam>, CatalogError> {
+    let rows = catalog::players_in_leagues(pool, &[league.to_owned()]).await?;
+    let mut by_team: BTreeMap<String, Vec<Player>> = BTreeMap::new();
+    for row in &rows {
+        let (_, player) = squads::catalog_player(row)?;
+        by_team.entry(row.team.clone()).or_default().push(player);
+    }
+    let mut teams: Vec<CatalogTeam> = by_team
+        .into_iter()
+        .map(|(name, squad)| CatalogTeam {
+            players: squad.len(),
+            strength: squads::average_strength(&squad),
+            name,
+        })
+        .collect();
+    teams.sort_by(|a, b| {
+        b.strength
+            .total_cmp(&a.strength)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    Ok(teams)
 }
 
 fn entry(imported: &ImportedPlayer) -> Result<CatalogEntry, DataError> {

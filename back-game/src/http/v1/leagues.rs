@@ -11,7 +11,7 @@ use crate::{
     domain::league::{ClubMode, LeagueCode, LeagueName},
     error::AppError,
     http::session::{Authenticated, JsonBody},
-    services::leagues::{self, Club, League},
+    services::leagues::{self, League},
     state::AppState,
 };
 
@@ -36,8 +36,11 @@ pub(super) struct LeagueResponse {
     name: String,
     mode: &'static str,
     source_league: String,
+    status: &'static str,
     is_owner: bool,
     members: i64,
+    missing_first: i64,
+    missing_second: i64,
 }
 
 impl From<League> for LeagueResponse {
@@ -48,8 +51,11 @@ impl From<League> for LeagueResponse {
             name: league.name,
             mode: league.mode.as_str(),
             source_league: league.source_league,
+            status: league.status.as_str(),
             is_owner: league.is_owner,
             members: league.members,
+            missing_first: league.missing_first,
+            missing_second: league.missing_second,
         }
     }
 }
@@ -105,44 +111,4 @@ pub(super) async fn join(
     let code = LeagueCode::parse(&body.code)?;
     let league = leagues::join(&state.db, &user, &code).await?;
     Ok(Json(league.into()))
-}
-
-#[derive(Serialize)]
-pub(super) struct ClubResponse {
-    id: Uuid,
-    name: String,
-    division: i16,
-    coach: Option<String>,
-    players: usize,
-    strength: f64,
-}
-
-impl From<Club> for ClubResponse {
-    fn from(club: Club) -> Self {
-        Self {
-            id: club.id,
-            name: club.name,
-            division: club.division,
-            coach: club.coach,
-            players: club.players,
-            strength: club.strength,
-        }
-    }
-}
-
-#[derive(Serialize)]
-pub(super) struct ClubListResponse {
-    clubs: Vec<ClubResponse>,
-}
-
-pub(super) async fn clubs(
-    State(state): State<AppState>,
-    Authenticated(user): Authenticated,
-    Path(id): Path<String>,
-) -> Result<Json<ClubListResponse>, AppError> {
-    let id = Uuid::parse_str(&id).map_err(|_| AppError::NotFound)?;
-    let clubs = leagues::clubs(&state.db, &user, id).await?;
-    Ok(Json(ClubListResponse {
-        clubs: clubs.into_iter().map(ClubResponse::from).collect(),
-    }))
 }

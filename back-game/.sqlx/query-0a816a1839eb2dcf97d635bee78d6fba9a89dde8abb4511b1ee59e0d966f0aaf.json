@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE clubs SET name = $2, source_league = $3, source_team = $4 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a816a1839eb2dcf97d635bee78d6fba9a89dde8abb4511b1ee59e0d966f0aaf"
+}

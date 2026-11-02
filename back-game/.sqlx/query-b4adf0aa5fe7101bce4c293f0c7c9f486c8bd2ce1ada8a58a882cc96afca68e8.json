@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT league, team, count(*) AS \"players!\"\n        FROM catalog_players\n        WHERE league = ANY($1)\n        GROUP BY league, team\n        ORDER BY league, team\n        ",
+  "query": "\n        SELECT league, team, count(*) AS \"players!\"\n        FROM catalog_players\n        GROUP BY league, team\n        ORDER BY league, team\n        ",
   "describe": {
     "columns": [
       {
@@ -33,9 +33,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "TextArray"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -43,5 +41,5 @@
       null
     ]
   },
-  "hash": "928ae9a364c72bf4487c52ece41c68c13ef4a54db4bd1d2c3f5139814097c402"
+  "hash": "b4adf0aa5fe7101bce4c293f0c7c9f486c8bd2ce1ada8a58a882cc96afca68e8"
 }

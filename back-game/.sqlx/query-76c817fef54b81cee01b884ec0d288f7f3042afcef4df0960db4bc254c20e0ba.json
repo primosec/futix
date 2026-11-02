@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.owner_id,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE m.user_id = $1\n        ORDER BY m.joined_at, l.id\n        ",
+  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.status,\n            l.owner_id,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS \"first_clubs!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS \"second_clubs!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE m.user_id = $1\n        ORDER BY m.joined_at, l.id\n        ",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leagues",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "owner_id",
         "type_info": "Uuid",
         "origin": {
@@ -70,8 +81,20 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "members!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "first_clubs!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "second_clubs!",
         "type_info": "Int8",
         "origin": "Expression"
       }
@@ -88,8 +111,11 @@
       false,
       false,
       false,
+      false,
+      null,
+      null,
       null
     ]
   },
-  "hash": "4b2b1661b47d9d8a8a8b0cbabfcf7ffc99abf9831489344b0250c503c2bd079a"
+  "hash": "76c817fef54b81cee01b884ec0d288f7f3042afcef4df0960db4bc254c20e0ba"
 }

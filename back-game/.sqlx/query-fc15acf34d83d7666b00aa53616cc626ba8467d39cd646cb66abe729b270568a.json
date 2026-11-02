@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.owner_id,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE l.id = $1 AND m.user_id = $2\n        ",
+  "query": "\n        SELECT\n            l.id,\n            l.code,\n            l.name,\n            l.mode,\n            l.source_league,\n            l.status,\n            l.owner_id,\n            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS \"members!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 1) AS \"first_clubs!\",\n            (SELECT count(*) FROM clubs c WHERE c.league_id = l.id AND c.division = 2) AS \"second_clubs!\"\n        FROM leagues l\n        JOIN league_members m ON m.league_id = l.id\n        WHERE l.id = $1 AND m.user_id = $2\n        ",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leagues",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "owner_id",
         "type_info": "Uuid",
         "origin": {
@@ -70,8 +81,20 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "members!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "first_clubs!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "second_clubs!",
         "type_info": "Int8",
         "origin": "Expression"
       }
@@ -89,8 +112,11 @@
       false,
       false,
       false,
+      false,
+      null,
+      null,
       null
     ]
   },
-  "hash": "60f66ef8072d7b056249a84840a1b8b3e18c900e7940191c59b78e5ef85cfec7"
+  "hash": "fc15acf34d83d7666b00aa53616cc626ba8467d39cd646cb66abe729b270568a"
 }

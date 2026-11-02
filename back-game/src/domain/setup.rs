@@ -110,18 +110,22 @@ pub struct Divisions {
     pub second: Vec<Candidate>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum SetupError {
-    #[error("only {0} clubs are available and both divisions need {DIVISION_CLUBS}")]
-    NotEnoughClubs(usize),
+impl Divisions {
+    #[must_use]
+    pub fn missing(&self) -> (usize, usize) {
+        (
+            DIVISION_CLUBS.saturating_sub(self.first.len()),
+            DIVISION_CLUBS.saturating_sub(self.second.len()),
+        )
+    }
 }
 
+#[must_use]
 pub fn split_divisions(
     first: Vec<Candidate>,
     second: Vec<Candidate>,
     third: Vec<Candidate>,
-) -> Result<Divisions, SetupError> {
-    let available = first.len() + second.len() + third.len();
+) -> Divisions {
     let mut first = strongest_first(first);
     let mut below = second;
     if first.len() > DIVISION_CLUBS {
@@ -135,13 +139,10 @@ pub fn split_divisions(
     let missing = DIVISION_CLUBS.saturating_sub(below.len());
     below.extend(strongest_first(third).into_iter().take(missing));
 
-    if first.len() < DIVISION_CLUBS || below.len() < DIVISION_CLUBS {
-        return Err(SetupError::NotEnoughClubs(available));
-    }
-    Ok(Divisions {
+    Divisions {
         first,
         second: below,
-    })
+    }
 }
 
 fn strongest_first(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
@@ -215,8 +216,7 @@ mod tests {
     use rand::{SeedableRng, rngs::ChaCha8Rng};
 
     use super::{
-        BASE_SQUAD, Candidate, DIVISION_CLUBS, SetupError, base_squads, call_ups, pyramid,
-        split_divisions,
+        BASE_SQUAD, Candidate, DIVISION_CLUBS, base_squads, call_ups, pyramid, split_divisions,
     };
     use crate::domain::{formation::Formation, position::Position};
 
@@ -235,8 +235,7 @@ mod tests {
 
     #[test]
     fn twenty_and_twenty_four_keep_the_twenty_strongest_below() {
-        let divisions = split_divisions(clubs("A", 20, 1_500), clubs("B", 24, 1_300), Vec::new())
-            .expect("enough clubs");
+        let divisions = split_divisions(clubs("A", 20, 1_500), clubs("B", 24, 1_300), Vec::new());
         assert_eq!(divisions.first.len(), DIVISION_CLUBS);
         assert_eq!(divisions.second.len(), DIVISION_CLUBS);
         assert!(names(&divisions.second).contains(&"B19"));
@@ -249,8 +248,7 @@ mod tests {
             clubs("A", 18, 1_500),
             clubs("B", 18, 1_300),
             clubs("C", 5, 1_100),
-        )
-        .expect("enough clubs");
+        );
         let first = names(&divisions.first);
         assert!(first.contains(&"B00") && first.contains(&"B01"));
         assert!(!first.contains(&"B02"));
@@ -264,8 +262,7 @@ mod tests {
 
     #[test]
     fn a_crowded_first_division_sends_the_weakest_down() {
-        let divisions = split_divisions(clubs("A", 22, 1_500), clubs("B", 20, 1_300), Vec::new())
-            .expect("enough clubs");
+        let divisions = split_divisions(clubs("A", 22, 1_500), clubs("B", 20, 1_300), Vec::new());
         assert!(!names(&divisions.first).contains(&"A20"));
         let second = names(&divisions.second);
         assert!(second.contains(&"A20") && second.contains(&"A21"));
@@ -273,11 +270,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_clubs_are_an_error() {
-        assert_eq!(
-            split_divisions(clubs("A", 18, 1_500), clubs("B", 18, 1_300), Vec::new()),
-            Err(SetupError::NotEnoughClubs(36))
-        );
+    fn missing_clubs_are_reported_per_division() {
+        let france = split_divisions(clubs("A", 18, 1_500), clubs("B", 18, 1_300), Vec::new());
+        assert_eq!(france.missing(), (0, 4));
+        let lonely = split_divisions(clubs("A", 12, 1_500), Vec::new(), Vec::new());
+        assert_eq!(lonely.missing(), (8, 20));
     }
 
     #[test]

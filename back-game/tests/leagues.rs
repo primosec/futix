@@ -61,6 +61,14 @@ async fn creating_a_league_returns_its_code_and_location() {
     assert_eq!(reply.body["is_owner"], true);
     assert_eq!(reply.body["mode"], "real");
     assert_eq!(reply.body["source_league"], SEEDED_LEAGUE);
+    assert_eq!(reply.body["status"], "setup");
+    assert_eq!(
+        (
+            reply.body["missing_first"].clone(),
+            reply.body["missing_second"].clone()
+        ),
+        (json!(0), json!(0))
+    );
     db.finish().await;
 }
 
@@ -146,11 +154,11 @@ async fn a_base_league_deals_balanced_generated_squads() {
 }
 
 #[tokio::test]
-async fn unsupported_or_incomplete_source_leagues_are_refused() {
+async fn leagues_outside_the_catalog_are_refused() {
     let (db, app, owner) = seeded("dono@exemplo.com").await;
     for (source, code) in [
         ("Eredivisie", "unsupported_league"),
-        ("Ligue 1 McDonald's", "not_enough_clubs"),
+        ("Ligue 1 McDonald's", "unsupported_league"),
     ] {
         let reply = send(
             &app,
@@ -172,7 +180,7 @@ async fn unsupported_or_incomplete_source_leagues_are_refused() {
 }
 
 #[tokio::test]
-async fn the_catalog_lists_which_source_leagues_can_be_played() {
+async fn the_catalog_lists_every_league_with_what_each_division_misses() {
     let (db, app, user) = seeded("a@exemplo.com").await;
     let reply = send(&app, Method::GET, "/v1/catalog/leagues", Some(&user), None).await;
     assert_eq!(reply.status, StatusCode::OK);
@@ -185,10 +193,25 @@ async fn the_catalog_lists_which_source_leagues_can_be_played() {
             .expect("listed league")
     };
     let germany = find(SEEDED_LEAGUE);
-    assert_eq!(germany["available"], true);
     assert_eq!(germany["clubs"], 18);
     assert_eq!(germany["third_division"], "3. Liga");
-    assert_eq!(find("Premier League")["available"], false);
+    assert_eq!(
+        (
+            germany["missing_first"].clone(),
+            germany["missing_second"].clone()
+        ),
+        (json!(0), json!(0))
+    );
+    let third = find("3. Liga");
+    assert_eq!(
+        (
+            third["missing_first"].clone(),
+            third["missing_second"].clone()
+        ),
+        (json!(15), json!(20))
+    );
+    assert!(third["second_division"].is_null());
+    assert_eq!(leagues.len(), 3);
 
     let anonymous = send(&app, Method::GET, "/v1/catalog/leagues", None, None).await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);

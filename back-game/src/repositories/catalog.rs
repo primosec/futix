@@ -186,19 +186,59 @@ pub async fn players_in_leagues(
         .collect())
 }
 
-pub async fn team_sizes(
+pub async fn team_squad(
     executor: impl PgExecutor<'_>,
-    leagues: &[String],
+    league: &str,
+    team: &str,
+) -> Result<Vec<CatalogPlayerRow>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT
+            id, name, age, primary_position, alternative_positions,
+            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
+            league, team
+        FROM catalog_players
+        WHERE league = $1 AND team = $2
+        ORDER BY id
+        "#,
+        league,
+        team,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| CatalogPlayerRow {
+            id: row.id,
+            name: row.name,
+            age: row.age,
+            primary_position: row.primary_position,
+            alternative_positions: row.alternative_positions,
+            ratings: Ratings {
+                velocidade: row.velocidade,
+                finalizacao: row.finalizacao,
+                passe: row.passe,
+                drible: row.drible,
+                defesa: row.defesa,
+                fisico: row.fisico,
+                goleiro: row.goleiro,
+            },
+            league: row.league,
+            team: row.team,
+        })
+        .collect())
+}
+
+pub async fn all_team_sizes(
+    executor: impl PgExecutor<'_>,
 ) -> Result<Vec<(String, String, i64)>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"
         SELECT league, team, count(*) AS "players!"
         FROM catalog_players
-        WHERE league = ANY($1)
         GROUP BY league, team
         ORDER BY league, team
         "#,
-        leagues,
     )
     .fetch_all(executor)
     .await?;

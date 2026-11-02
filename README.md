@@ -48,11 +48,15 @@ A API sobe em `http://127.0.0.1:8080`:
 | `POST /v1/auth/logout` | Encerra a sessão (`204`) |
 | `GET /v1/me` | Usuário logado |
 | `POST /v1/invites` | Cria um convite (só administrador) |
-| `GET /v1/catalog/leagues` | Ligas da base que dão para jogar (com Série B e terceira divisão) |
+| `GET /v1/catalog/leagues` | Ligas da base, com quantos clubes faltam em cada divisão se ela for a liga de origem |
+| `GET /v1/catalog/leagues/{league}/teams` | Times de uma liga da base, do mais forte para o mais fraco |
 | `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga (nome, modo `real` ou `base` e liga de origem) com Série A e Série B de 20 clubes e devolve o código |
 | `POST /v1/leagues/join` | Entra numa liga pelo código |
 | `GET /v1/leagues/{id}` | Uma liga (só para quem é membro) |
 | `GET /v1/leagues/{id}/clubs` | Clubes da liga, com divisão, técnico, tamanho do elenco e força |
+| `POST /v1/leagues/{id}/clubs` | Completa uma divisão com um time da base (só o criador, na montagem) |
+| `GET /v1/leagues/{id}/clubs/{club_id}`, `PUT` | Um clube; o `PUT` troca o clube por outro time da base (só o criador, na montagem, e só se o clube não tiver técnico) |
+| `POST /v1/leagues/{id}/clubs/{club_id}/claim` | O técnico assume um clube livre (um por técnico) |
 
 Erros em `application/problem+json`, com um `code` estável (ex.: `invalid_invite`, `email_taken`, `league_full`, `unsupported_league`) e o `request_id` da requisição. A sessão fica no cookie `__Host-sid` (HttpOnly, Secure, SameSite=Lax).
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO clubs (league_id, name, division)\n        SELECT $1, name, division FROM UNNEST($2::text[], $3::int2[]) AS input (name, division)\n        RETURNING id, name\n        ",
+  "query": "\n        INSERT INTO clubs (league_id, name, division, source_league, source_team)\n        SELECT $1, name, division, source_league, source_team\n        FROM UNNEST($2::text[], $3::int2[], $4::text[], $5::text[])\n            AS input (name, division, source_league, source_team)\n        RETURNING id, name\n        ",
   "describe": {
     "columns": [
       {
@@ -30,7 +30,9 @@
       "Left": [
         "Uuid",
         "TextArray",
-        "Int2Array"
+        "Int2Array",
+        "TextArray",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -38,5 +40,5 @@
       false
     ]
   },
-  "hash": "4e3fe72678d7b8a47cc6f1fae068da9112a02a6ec4c88a946342b27ecb51cc26"
+  "hash": "5aad7c6bb0d8fc9cc408e3be93ff2617db7f4c4a8c5ad77e9b4ac1610e40103b"
 }
