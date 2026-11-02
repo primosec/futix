@@ -1,7 +1,10 @@
+use uuid::Uuid;
+
 use crate::{
     domain::{
         attributes::Attributes,
         condition::Condition,
+        matchday::{LineupPlan, PlanError},
         player::{Player, PlayerError, PlayerId, Positions},
         position::Position,
         progression::Progress,
@@ -11,6 +14,7 @@ use crate::{
     },
     repositories::{
         Ratings,
+        lineups::LineupRow,
         world::{PlayerRow, PlayerUpdate},
     },
 };
@@ -25,6 +29,8 @@ pub enum DataError {
     UnknownCompetition(String),
     #[error(transparent)]
     Player(#[from] PlayerError),
+    #[error(transparent)]
+    Plan(#[from] PlanError),
 }
 
 pub fn player(
@@ -82,6 +88,17 @@ pub fn roster_player(row: &PlayerRow) -> Result<RosterPlayer, DataError> {
         progress,
         injured_for: small(row.injured_for)?,
     })
+}
+
+pub fn lineup_plan(row: &LineupRow) -> Result<LineupPlan, DataError> {
+    let ids = |players: &[Uuid]| players.iter().copied().map(PlayerId::new).collect();
+    Ok(LineupPlan::parse(
+        &row.formation,
+        &row.tactic,
+        ids(&row.starters),
+        ids(&row.bench),
+        Some(small(row.fatigue_threshold)?),
+    )?)
 }
 
 #[must_use]

@@ -4,8 +4,10 @@ use utoipa::ToSchema;
 use crate::domain::{
     account::Role,
     economy::Competition,
+    formation::Formation,
     league::{ClubMode, LeagueStatus},
     position::Position,
+    tactic::Tactic,
 };
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -111,6 +113,70 @@ impl From<Position> for PositionCode {
             Position::Pd => Self::Pd,
             Position::Pe => Self::Pe,
             Position::Ata => Self::Ata,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[schema(as = Formation)]
+pub(super) enum FormationCode {
+    #[serde(rename = "4-4-2")]
+    F442,
+    #[serde(rename = "4-3-3")]
+    F433,
+    #[serde(rename = "4-2-3-1")]
+    F4231,
+    #[serde(rename = "4-1-4-1")]
+    F4141,
+    #[serde(rename = "4-3-1-2")]
+    F4312,
+    #[serde(rename = "3-5-2")]
+    F352,
+    #[serde(rename = "3-4-3")]
+    F343,
+    #[serde(rename = "5-3-2")]
+    F532,
+    #[serde(rename = "5-4-1")]
+    F541,
+}
+
+impl From<Formation> for FormationCode {
+    fn from(formation: Formation) -> Self {
+        match formation {
+            Formation::F442 => Self::F442,
+            Formation::F433 => Self::F433,
+            Formation::F4231 => Self::F4231,
+            Formation::F4141 => Self::F4141,
+            Formation::F4312 => Self::F4312,
+            Formation::F352 => Self::F352,
+            Formation::F343 => Self::F343,
+            Formation::F532 => Self::F532,
+            Formation::F541 => Self::F541,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schema(as = Tactic)]
+pub(super) enum TacticCode {
+    Equilibrado,
+    Retranca,
+    ContraAtaque,
+    PosseDeBola,
+    PressaoAlta,
+    AtaqueTotal,
+}
+
+impl From<Tactic> for TacticCode {
+    fn from(tactic: Tactic) -> Self {
+        match tactic {
+            Tactic::Equilibrado => Self::Equilibrado,
+            Tactic::Retranca => Self::Retranca,
+            Tactic::ContraAtaque => Self::ContraAtaque,
+            Tactic::PosseDeBola => Self::PosseDeBola,
+            Tactic::PressaoAlta => Self::PressaoAlta,
+            Tactic::AtaqueTotal => Self::AtaqueTotal,
         }
     }
 }

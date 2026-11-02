@@ -1,0 +1,165 @@
+use chrono::{DateTime, Utc};
+use sqlx::{PgConnection, PgExecutor};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineupRow {
+    pub club_id: Uuid,
+    pub formation: String,
+    pub tactic: String,
+    pub starters: Vec<Uuid>,
+    pub bench: Vec<Uuid>,
+    pub fatigue_threshold: i16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoachLineupRow {
+    pub lineup: LineupRow,
+    pub coach_seen_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayedLineup {
+    pub match_id: Uuid,
+    pub side: &'static str,
+    pub club_id: Uuid,
+    pub formation: &'static str,
+    pub tactic: &'static str,
+    pub starters: Vec<Uuid>,
+    pub bench: Vec<Uuid>,
+    pub picked_by: &'static str,
+}
+
+pub async fn upsert(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    lineup: &LineupRow,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO lineups (league_id, club_id, formation, tactic, starters, bench, fatigue_threshold)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        ON CONFLICT (club_id) DO UPDATE
+        SET formation = EXCLUDED.formation, tactic = EXCLUDED.tactic, starters = EXCLUDED.starters,
+            bench = EXCLUDED.bench, fatigue_threshold = EXCLUDED.fatigue_threshold, updated_at = now()
+        "#,
+        league_id,
+        lineup.club_id,
+        lineup.formation,
+        lineup.tactic,
+        &lineup.starters,
+        &lineup.bench,
+        lineup.fatigue_threshold,
+    )
+    .execute(connection)
+    .await
+    .map(|_| ())
+}
+
+pub async fn find(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    club_id: Uuid,
+) -> Result<Option<LineupRow>, sqlx::Error> {
+    sqlx::query_as!(
+        LineupRow,
+        r#"
+        SELECT club_id, formation, tactic, starters, bench, fatigue_threshold
+        FROM lineups
+        WHERE league_id = $1 AND club_id = $2
+        "#,
+        league_id,
+        club_id,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+pub async fn of_coaches(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+) -> Result<Vec<CoachLineupRow>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT
+            l.club_id, l.formation, l.tactic, l.starters, l.bench, l.fatigue_threshold,
+            u.last_seen_at
+        FROM lineups l
+        JOIN clubs c ON c.league_id = l.league_id AND c.id = l.club_id
+        JOIN users u ON u.id = c.coach_id
+        WHERE l.league_id = $1
+        "#,
+        league_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| CoachLineupRow {
+            lineup: LineupRow {
+                club_id: row.club_id,
+                formation: row.formation,
+                tactic: row.tactic,
+                starters: row.starters,
+                bench: row.bench,
+                fatigue_threshold: row.fatigue_threshold,
+            },
+            coach_seen_at: row.last_seen_at,
+        })
+        .collect())
+}
+
+pub async fn record_played(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    lineups: &[PlayedLineup],
+) -> Result<u64, sqlx::Error> {
+    let mut inserted = 0;
+    for lineup in lineups {
+        let result = sqlx::query!(
+            r#"
+            INSERT INTO match_lineups (
+                match_id, side, league_id, club_id, formation, tactic, starters, bench, picked_by
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            "#,
+            lineup.match_id,
+            lineup.side,
+            league_id,
+            lineup.club_id,
+            lineup.formation,
+            lineup.tactic,
+            &lineup.starters,
+            &lineup.bench,
+            lineup.picked_by,
+        )
+        .execute(&mut *connection)
+        .await?;
+        inserted += result.rows_affected();
+    }
+    Ok(inserted)
+}
+
+pub async fn locked(
+    executor: impl PgExecutor<'_>,
+    season_id: Uuid,
+    club_id: Uuid,
+    lock_until: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM matches
+            WHERE season_id = $1
+              AND (home_club_id = $2 OR away_club_id = $2)
+              AND played_at IS NULL
+              AND kickoff_at <= $3
+        ) AS "locked!"
+        "#,
+        season_id,
+        club_id,
+        lock_until,
+    )
+    .fetch_one(executor)
+    .await
+}

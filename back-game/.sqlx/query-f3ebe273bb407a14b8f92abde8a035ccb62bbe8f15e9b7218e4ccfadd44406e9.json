@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH created AS (\n            INSERT INTO sessions (token_hash, user_id, expires_at)\n            VALUES ($1, $2, now() + make_interval(days => $3))\n            RETURNING user_id\n        )\n        UPDATE users SET last_seen_at = now()\n        WHERE id IN (SELECT user_id FROM created)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3ebe273bb407a14b8f92abde8a035ccb62bbe8f15e9b7218e4ccfadd44406e9"
+}

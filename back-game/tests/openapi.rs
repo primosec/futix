@@ -55,7 +55,7 @@ fn every_private_operation_asks_for_the_session_cookie_and_documents_401() {
     assert_eq!(scheme["name"], SESSION_COOKIE);
 
     let all = operations(&spec);
-    assert_eq!(all.len(), 24);
+    assert_eq!(all.len(), 26);
     for (name, operation) in &all {
         if PUBLIC_OPERATIONS.contains(&name.as_str()) {
             assert_eq!(operation["security"], Value::Null, "{name}");

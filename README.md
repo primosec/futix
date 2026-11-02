@@ -62,6 +62,7 @@ A API sobe em `http://127.0.0.1:8080`:
 | `GET /v1/leagues/{id}/clubs/{club_id}`, `PUT` | Um clube; o `PUT` troca o clube por outro time da base (só o criador, na montagem, e só se o clube não tiver técnico) |
 | `POST /v1/leagues/{id}/clubs/{club_id}/claim` | O técnico assume um clube livre (um por técnico) |
 | `GET /v1/leagues/{id}/clubs/{club_id}/players` | Elenco do clube por posição: overall, os 7 atributos, condição, lesão e revelação |
+| `GET /v1/leagues/{id}/clubs/{club_id}/lineup`, `PUT` | Escalação do clube (formação, tática, 11 titulares na ordem da formação, banco e limite de cansaço). Só o técnico vê, a não ser na preparação, e sem escalação salva vem a sugestão da IA. O `PUT` salva (só o técnico, fora da montagem) e fica travado das 19h até o jogo do dia ser jogado |
 | `POST /v1/leagues/{id}/clubs/{club_id}/release` | O técnico dispensa jogadores na preparação (mínimo de 15 e proteção de elenco); quem sai fica sem clube |
 
 Erros em `application/problem+json`, com um `code` estável (ex.: `invalid_invite`, `email_taken`, `league_full`, `unsupported_league`) e o `request_id` da requisição. A sessão fica no cookie `__Host-sid` (HttpOnly, Secure, SameSite=Lax).
@@ -94,7 +95,7 @@ O comando mostra o código do convite uma vez (no banco fica só o hash). Ele va
 
 O servidor roda junto um agendador que acorda a cada 30 segundos e, no horário de Brasília:
 - à meia-noite da segunda da estreia, coloca a liga na temporada e corta para 26 os elencos que passaram do limite;
-- às 20h de cada dia, joga os jogos do dia, atualiza cansaço, lesões e evolução dos jogadores e deixa descansar quem não jogou;
+- às 20h de cada dia, joga os jogos do dia com a escalação do técnico (ou a da IA, para clubes sem técnico e técnicos há mais de 3 dias sem entrar), atualiza cansaço, lesões e evolução dos jogadores e deixa descansar quem não jogou;
 - depois da rodada 19, monta a copa com os 8 primeiros da Série A, e cada fase seguinte quando a anterior termina.
 
 Se o servidor ficar fora do ar, ao voltar ele joga os dias atrasados em ordem. Cada dia de cada liga é uma transação, então nada fica pela metade.

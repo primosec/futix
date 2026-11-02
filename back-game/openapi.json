@@ -996,6 +996,198 @@
         ]
       }
     },
+    "/v1/leagues/{id}/clubs/{club_id}/lineup": {
+      "get": {
+        "tags": [
+          "lineups"
+        ],
+        "operationId": "get_lineup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "club_id",
+            "in": "path",
+            "description": "Club id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The saved lineup, or the AI suggestion when nothing was saved; starters follow the formation slots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineupResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only the coach sees it, except during the preparation week",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "lineup_unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "lineups"
+        ],
+        "operationId": "save_lineup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "club_id",
+            "in": "path",
+            "description": "Club id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The lineup is saved and used in the next matches; unavailable starters are replaced by the best fit of the position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineupResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only the coach of the club",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "lineup_locked (from 19:00 until the match is played), league_in_setup",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_formation, invalid_tactic, invalid_lineup, invalid_fatigue_threshold, player_not_in_club, invalid_request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/leagues/{id}/clubs/{club_id}/players": {
       "get": {
         "tags": [
@@ -1642,6 +1834,20 @@
           }
         }
       },
+      "Formation": {
+        "type": "string",
+        "enum": [
+          "4-4-2",
+          "4-3-3",
+          "4-2-3-1",
+          "4-1-4-1",
+          "4-3-1-2",
+          "3-5-2",
+          "3-4-3",
+          "5-3-2",
+          "5-4-1"
+        ]
+      },
       "HealthResponse": {
         "type": "object",
         "required": [
@@ -1789,6 +1995,94 @@
           "preparation",
           "season"
         ]
+      },
+      "LineupRequest": {
+        "type": "object",
+        "required": [
+          "formation",
+          "tactic",
+          "starters"
+        ],
+        "properties": {
+          "formation": {
+            "$ref": "#/components/schemas/Formation"
+          },
+          "tactic": {
+            "$ref": "#/components/schemas/Tactic"
+          },
+          "starters": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 11,
+            "minItems": 11
+          },
+          "bench": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 7
+          },
+          "fatigue_threshold": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "maximum": 80,
+            "minimum": 30
+          }
+        },
+        "additionalProperties": false
+      },
+      "LineupResponse": {
+        "type": "object",
+        "required": [
+          "formation",
+          "tactic",
+          "starters",
+          "bench",
+          "fatigue_threshold",
+          "saved",
+          "locked"
+        ],
+        "properties": {
+          "formation": {
+            "$ref": "#/components/schemas/Formation"
+          },
+          "tactic": {
+            "$ref": "#/components/schemas/Tactic"
+          },
+          "starters": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "bench": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "fatigue_threshold": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "saved": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        }
       },
       "LoginRequest": {
         "type": "object",
@@ -2374,6 +2668,17 @@
           }
         }
       },
+      "Tactic": {
+        "type": "string",
+        "enum": [
+          "equilibrado",
+          "retranca",
+          "contra-ataque",
+          "posse-de-bola",
+          "pressao-alta",
+          "ataque-total"
+        ]
+      },
       "TeamListResponse": {
         "type": "object",
         "required": [
@@ -2474,6 +2779,10 @@
     {
       "name": "players",
       "description": "Squads and releases"
+    },
+    {
+      "name": "lineups",
+      "description": "Lineup and tactic of each club, locked from 19:00 until the match is played"
     }
   ]
 }

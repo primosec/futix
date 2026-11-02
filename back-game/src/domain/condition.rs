@@ -16,6 +16,7 @@ pub struct ConditionError(u8);
 
 impl Condition {
     pub const FULL: Self = Self(MAX_CONDITION);
+    pub const PLAYING_INJURED: Self = Self(40);
 
     pub const fn new(value: u8) -> Result<Self, ConditionError> {
         if value > MAX_CONDITION {

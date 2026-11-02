@@ -1,6 +1,7 @@
 pub mod catalog;
 pub mod invites;
 pub mod leagues;
+pub mod lineups;
 pub mod seasons;
 pub mod sessions;
 pub mod users;

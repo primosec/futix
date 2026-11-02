@@ -3,6 +3,7 @@ mod catalog;
 mod clubs;
 mod invites;
 mod leagues;
+mod lineups;
 mod matches;
 mod players;
 mod types;
@@ -33,6 +34,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(clubs::list, clubs::add))
         .routes(routes!(clubs::show, clubs::replace))
         .routes(routes!(clubs::claim))
+        .routes(routes!(lineups::show, lineups::save))
         .routes(routes!(players::list))
         .routes(routes!(players::release))
 }

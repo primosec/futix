@@ -7,7 +7,9 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    domain::{account::AccountError, league::LeagueError, roster::ReleaseError},
+    domain::{
+        account::AccountError, league::LeagueError, matchday::PlanError, roster::ReleaseError,
+    },
     services::{accounts::AccountsError, catalog::CatalogError, leagues::LeaguesError},
 };
 
@@ -137,8 +139,19 @@ impl From<LeaguesError> for AppError {
             LeaguesError::UnknownTeam => Self::Unprocessable("unknown_team"),
             LeaguesError::DivisionsIncomplete => Self::Conflict("divisions_incomplete"),
             LeaguesError::NotInPreparation => Self::Conflict("league_not_in_preparation"),
-            LeaguesError::Release(ReleaseError::NotInSquad(_)) => {
+            LeaguesError::Release(ReleaseError::NotInSquad(_)) | LeaguesError::PlayerNotInClub => {
                 Self::Unprocessable("player_not_in_club")
+            }
+            LeaguesError::LineupLocked => Self::Conflict("lineup_locked"),
+            LeaguesError::StillInSetup => Self::Conflict("league_in_setup"),
+            LeaguesError::LineupUnavailable => Self::Conflict("lineup_unavailable"),
+            LeaguesError::Plan(PlanError::UnknownFormation) => {
+                Self::Unprocessable("invalid_formation")
+            }
+            LeaguesError::Plan(PlanError::UnknownTactic) => Self::Unprocessable("invalid_tactic"),
+            LeaguesError::Plan(PlanError::InvalidPlayers) => Self::Unprocessable("invalid_lineup"),
+            LeaguesError::Plan(PlanError::InvalidFatigueThreshold) => {
+                Self::Unprocessable("invalid_fatigue_threshold")
             }
             LeaguesError::Release(ReleaseError::BelowMinimum) => Self::Conflict("squad_too_small"),
             LeaguesError::Release(ReleaseError::LastAtPosition(_)) => {

@@ -26,6 +26,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "matches", description = "Season fixtures, drawn when the preparation starts, results and standings"),
         (name = "clubs", description = "Clubs of a league: claim, replace and complete divisions"),
         (name = "players", description = "Squads and releases"),
+        (name = "lineups", description = "Lineup and tactic of each club, locked from 19:00 until the match is played"),
     )
 )]
 pub(super) struct ApiDoc;

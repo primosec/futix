@@ -42,6 +42,13 @@ impl Formation {
     }
 
     #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|formation| formation.code() == code)
+    }
+
+    #[must_use]
     pub const fn slots(self) -> [Position; 11] {
         match self {
             Self::F442 => [Gol, Ld, Zag, Zag, Le, Md, Mc, Mc, Me, Ata, Ata],

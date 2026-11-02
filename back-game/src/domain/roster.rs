@@ -176,6 +176,50 @@ impl Roster {
             .collect()
     }
 
+    pub fn pick_short_handed(
+        &self,
+        formation: Formation,
+        tactic: Tactic,
+        injured_condition: Condition,
+    ) -> Result<TeamSheet, LineupError> {
+        let mut fit: Vec<SquadPlayer> = Vec::new();
+        let mut injured: Vec<SquadPlayer> = Vec::new();
+        for player in &self.players {
+            if player.injured_for == 0 {
+                fit.push(player.squad.clone());
+            } else {
+                injured.push(SquadPlayer {
+                    condition: player.squad.condition.min(injured_condition),
+                    ..player.squad.clone()
+                });
+            }
+        }
+        let best = |candidates: &[SquadPlayer], slot: Position| {
+            candidates
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, candidate)| (readiness(candidate, slot), candidate.condition))
+                .map(|(index, _)| index)
+        };
+
+        let mut starters = Vec::with_capacity(STARTERS);
+        for slot in formation.slots() {
+            let pick = if let Some(index) = best(&fit, slot) {
+                fit.swap_remove(index)
+            } else {
+                let index =
+                    best(&injured, slot).ok_or(LineupError::NotEnoughPlayers(starters.len()))?;
+                injured.swap_remove(index)
+            };
+            starters.push(pick);
+        }
+        let starters: [SquadPlayer; STARTERS] = starters
+            .try_into()
+            .map_err(|picked: Vec<SquadPlayer>| LineupError::NotEnoughPlayers(picked.len()))?;
+        let bench = fit.into_iter().take(MAX_BENCH).collect();
+        Ok(TeamSheet::new(formation, tactic, starters, bench)?)
+    }
+
     pub fn pick_lineup(
         &self,
         formation: Formation,
@@ -260,21 +304,6 @@ impl Roster {
             }
         }
         development
-    }
-
-    #[must_use]
-    pub fn without_injuries(&self) -> Self {
-        Self {
-            players: self
-                .players
-                .iter()
-                .cloned()
-                .map(|mut player| {
-                    player.injured_for = 0;
-                    player
-                })
-                .collect(),
-        }
     }
 
     pub fn rest_day(&mut self) {

@@ -18,8 +18,13 @@ pub async fn insert(
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"
-        INSERT INTO sessions (token_hash, user_id, expires_at)
-        VALUES ($1, $2, now() + make_interval(days => $3))
+        WITH created AS (
+            INSERT INTO sessions (token_hash, user_id, expires_at)
+            VALUES ($1, $2, now() + make_interval(days => $3))
+            RETURNING user_id
+        )
+        UPDATE users SET last_seen_at = now()
+        WHERE id IN (SELECT user_id FROM created)
         "#,
         token_hash,
         user_id,
@@ -71,7 +76,13 @@ pub async fn find_active(
 
 pub async fn touch(executor: impl PgExecutor<'_>, session_id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE sessions SET last_seen_at = now() WHERE id = $1",
+        r#"
+        WITH touched AS (
+            UPDATE sessions SET last_seen_at = now() WHERE id = $1 RETURNING user_id
+        )
+        UPDATE users SET last_seen_at = now()
+        WHERE id IN (SELECT user_id FROM touched)
+        "#,
         session_id,
     )
     .execute(executor)

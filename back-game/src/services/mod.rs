@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod clubs;
 pub mod convert;
 pub mod leagues;
+pub mod lineups;
 pub mod matchdays;
 pub mod players;
 pub mod preparation;

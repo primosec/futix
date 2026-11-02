@@ -40,6 +40,11 @@ impl Tactic {
     }
 
     #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|tactic| tactic.code() == code)
+    }
+
+    #[must_use]
     pub const fn modifiers(self) -> SectorModifiers {
         let (defense, midfield, attack) = match self {
             Self::Equilibrado => (0, 0, 0),

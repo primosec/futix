@@ -1,6 +1,6 @@
 use std::{cmp::Ordering, collections::BTreeMap};
 
-use chrono::{DateTime, Days, Utc};
+use chrono::{DateTime, Days, Duration, Utc};
 use rand::{SeedableRng, rngs::ChaCha8Rng};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -16,13 +16,15 @@ use crate::{
         cup::{CUP_CLUBS, CUP_STAGES, Cup, CupError},
         engine::{MatchReport, Side},
         league::{LeagueError, LeagueStatus},
-        matchday::{self, MatchdayError, Pairing},
+        matchday::{self, ABSENT_AFTER_DAYS, LineupPlan, MatchdayError, Pairing},
         roster::{Roster, RosterPlayer},
         schedule,
         setup::LEAGUE_ROUNDS,
+        team::TeamSheet,
     },
     repositories::{
         leagues,
+        lineups::{self, PlayedLineup},
         seasons::{self, CUP, CupMatch, MatchResult, SeasonClubRow},
         world::{self, PlayerUpdate},
     },
@@ -30,6 +32,10 @@ use crate::{
 };
 
 const FIRST_DIVISION: i16 = 1;
+const HOME: &str = "home";
+const AWAY: &str = "away";
+const COACH: &str = "coach";
+const AI: &str = "ai";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Tick {
@@ -152,18 +158,13 @@ async fn play_next_day(
 
     let clubs = seasons::season_clubs(&mut *transaction, season.id).await?;
     let matches = seasons::day_matches(&mut transaction, season.id, kickoff).await?;
-    let club_ids: Vec<Uuid> = clubs.iter().map(|club| club.club_id).collect();
-    let index: BTreeMap<Uuid, usize> = club_ids
+    let index: BTreeMap<Uuid, usize> = clubs
         .iter()
         .enumerate()
-        .map(|(position, id)| (*id, position))
+        .map(|(position, club)| (club.club_id, position))
         .collect();
-    let mut squads: Vec<Vec<RosterPlayer>> = vec![Vec::new(); club_ids.len()];
-    for row in world::club_players(&mut *transaction, league_id, &club_ids).await? {
-        if let Some(squad) = index.get(&row.club_id).and_then(|at| squads.get_mut(*at)) {
-            squad.push(convert::roster_player(&row)?);
-        }
-    }
+    let rosters = load_rosters(&mut transaction, league_id, &index).await?;
+    let plans = coach_plans(&mut transaction, league_id, &index, kickoff).await?;
     let pairings = matches
         .iter()
         .map(|game| {
@@ -177,20 +178,43 @@ async fn play_next_day(
         .collect::<Result<Vec<_>, SchedulerError>>()?;
 
     let seed = security::random_bytes()?;
-    let rosters: Vec<Roster> = squads.into_iter().map(Roster::new).collect();
-    let (rosters, reports) = tokio::task::spawn_blocking(move || {
+    let (rosters, played) = tokio::task::spawn_blocking(move || {
         let mut rosters = rosters;
         let mut rng = ChaCha8Rng::from_seed(seed);
-        matchday::play_day(&mut rosters, &pairings, &mut rng).map(|reports| (rosters, reports))
+        matchday::play_day(&mut rosters, &plans, &pairings, &mut rng)
+            .map(|played| (rosters, played))
     })
     .await??;
 
     let results: Vec<MatchResult> = matches
         .iter()
-        .zip(&reports)
-        .map(|(game, report)| result(game.id, report))
+        .zip(&played)
+        .map(|(game, played)| result(game.id, &played.report))
         .collect();
     seasons::record_results(&mut transaction, now, &results).await?;
+    let sheets: Vec<PlayedLineup> = matches
+        .iter()
+        .zip(&played)
+        .flat_map(|(game, played)| {
+            [
+                played_lineup(
+                    game.id,
+                    HOME,
+                    game.home_club_id,
+                    &played.home,
+                    played.home_by_coach,
+                ),
+                played_lineup(
+                    game.id,
+                    AWAY,
+                    game.away_club_id,
+                    &played.away,
+                    played.away_by_coach,
+                ),
+            ]
+        })
+        .collect();
+    lineups::record_played(&mut transaction, league_id, &sheets).await?;
     let updates: Vec<PlayerUpdate> = rosters
         .iter()
         .flat_map(|roster| roster.players().iter().map(convert::player_update))
@@ -201,6 +225,69 @@ async fn play_next_day(
     transaction.commit().await?;
     tracing::info!(%league_id, %date, matches = results.len(), "matchday played");
     Ok(true)
+}
+
+async fn load_rosters(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    index: &BTreeMap<Uuid, usize>,
+) -> Result<Vec<Roster>, SchedulerError> {
+    let club_ids: Vec<Uuid> = index.keys().copied().collect();
+    let mut squads: Vec<Vec<RosterPlayer>> = vec![Vec::new(); index.len()];
+    for row in world::club_players(&mut *connection, league_id, &club_ids).await? {
+        if let Some(squad) = index.get(&row.club_id).and_then(|at| squads.get_mut(*at)) {
+            squad.push(convert::roster_player(&row)?);
+        }
+    }
+    Ok(squads.into_iter().map(Roster::new).collect())
+}
+
+async fn coach_plans(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    index: &BTreeMap<Uuid, usize>,
+    kickoff: DateTime<Utc>,
+) -> Result<Vec<Option<LineupPlan>>, SchedulerError> {
+    let mut plans: Vec<Option<LineupPlan>> = vec![None; index.len()];
+    for row in lineups::of_coaches(&mut *connection, league_id).await? {
+        let present = row
+            .coach_seen_at
+            .is_some_and(|seen| kickoff - seen <= Duration::days(ABSENT_AFTER_DAYS));
+        let slot = index
+            .get(&row.lineup.club_id)
+            .and_then(|at| plans.get_mut(*at));
+        if let (true, Some(slot)) = (present, slot) {
+            *slot = Some(convert::lineup_plan(&row.lineup)?);
+        }
+    }
+    Ok(plans)
+}
+
+fn played_lineup(
+    match_id: Uuid,
+    side: &'static str,
+    club_id: Uuid,
+    sheet: &TeamSheet,
+    by_coach: bool,
+) -> PlayedLineup {
+    PlayedLineup {
+        match_id,
+        side,
+        club_id,
+        formation: sheet.formation().code(),
+        tactic: sheet.tactic().code(),
+        starters: sheet
+            .starters()
+            .iter()
+            .map(|player| player.id.as_uuid())
+            .collect(),
+        bench: sheet
+            .bench()
+            .iter()
+            .map(|player| player.id.as_uuid())
+            .collect(),
+        picked_by: if by_coach { COACH } else { AI },
+    }
 }
 
 fn result(id: Uuid, report: &MatchReport) -> MatchResult {

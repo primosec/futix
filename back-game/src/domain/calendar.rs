@@ -4,6 +4,7 @@ pub const LEAGUE_DAYS_PER_WEEK: usize = 6;
 pub const PREPARATION_DAYS: usize = 7;
 pub const GAME_TIME_ZONE: Tz = chrono_tz::America::Sao_Paulo;
 pub const MATCH_HOUR: u32 = 20;
+pub const LINEUP_LOCK_HOUR: u32 = 19;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Weekday {

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO lineups (league_id, club_id, formation, tactic, starters, bench, fatigue_threshold)\n        VALUES ($1, $2, $3, $4, $5, $6, $7)\n        ON CONFLICT (club_id) DO UPDATE\n        SET formation = EXCLUDED.formation, tactic = EXCLUDED.tactic, starters = EXCLUDED.starters,\n            bench = EXCLUDED.bench, fatigue_threshold = EXCLUDED.fatigue_threshold, updated_at = now()\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "UuidArray",
+        "UuidArray",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2968245b3425aa388d3d8f82f7212e57e32ae2d89a6372b89b93ef4c0c009e71"
+}
