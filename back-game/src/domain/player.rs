@@ -1,6 +1,31 @@
+use std::fmt;
+
+use uuid::Uuid;
+
 use super::{attributes::Attributes, position::Position, rating::Rating};
 
 pub const MAX_NAME_LENGTH: usize = 80;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PlayerId(Uuid);
+
+impl PlayerId {
+    #[must_use]
+    pub const fn new(id: Uuid) -> Self {
+        Self(id)
+    }
+
+    #[must_use]
+    pub const fn as_uuid(self) -> Uuid {
+        self.0
+    }
+}
+
+impl fmt::Display for PlayerId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
 pub const MIN_AGE: u8 = 15;
 pub const MAX_AGE: u8 = 50;
 

@@ -105,6 +105,7 @@ dependencies = [
  "csv",
  "dotenvy",
  "http-body-util",
+ "rand",
  "secrecy",
  "serde",
  "serde_json",
@@ -115,6 +116,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

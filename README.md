@@ -55,6 +55,16 @@ cargo run --bin import_ea -- ..\players\male_players.csv
 
 Converte os jogadores para o modelo do jogo e mostra, por posição, a diferença entre o overall calculado e o da EA. Ainda não grava no banco.
 
+## Simular temporadas
+
+Dentro de `back-game/`, com o arquivo da EA em `players/`:
+
+```
+cargo run --release --bin simulate_league -- ..\players\male_players.csv "Premier League" 1 20
+```
+
+Argumentos: arquivo, liga (como está na base da EA), semente e número de temporadas. Mostra médias por jogo (gols, chances, chutes no gol, lesões), resultados, o efeito das táticas, a correlação entre força do elenco e pontos e a tabela média por temporada. É a ferramenta de calibração do motor.
+
 ## Verificação do backend
 
 Dentro de `back-game/`, nesta ordem:
