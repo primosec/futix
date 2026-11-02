@@ -32,6 +32,14 @@ infra/postgres/certs/
 *.dump
 *.backup
 
+# Arquivos compactados (pacotes para copiar entre máquinas)
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+
 # Rust (o Cargo.lock e a pasta .sqlx/ devem ser versionados)
 target/
 **/*.rs.bk
