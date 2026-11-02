@@ -1,3 +1,4 @@
+mod auction;
 mod metrics;
 mod report;
 mod season;
@@ -8,7 +9,7 @@ use anyhow::{Context, bail};
 use back_game::{import::ea, telemetry};
 use rand::{SeedableRng, rngs::ChaCha8Rng};
 
-use crate::metrics::Metrics;
+use crate::{auction::Pool, metrics::Metrics};
 
 const DEFAULT_LEAGUE: &str = "Premier League";
 const DEFAULT_SEED: u64 = 1;
@@ -32,7 +33,8 @@ fn main() -> anyhow::Result<()> {
         ea::read_players(BufReader::new(file)).context("failed to read the EA player file")?;
 
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let mut clubs = season::clubs_of(&imported.players, &league, &mut rng);
+    let mut pool = Pool::foreign(&imported.players, &league, &mut rng);
+    let mut clubs = season::clubs_of(&imported.players, &league, &mut pool, &mut rng);
     if clubs.len() < 2 {
         bail!("league {league:?} has fewer than two clubs with a full team");
     }
@@ -40,7 +42,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut metrics = Metrics::new(clubs.len());
     for index in 0..seasons {
-        season::play_season(&mut clubs, index, &mut metrics, &mut rng)?;
+        season::play_season(&mut clubs, &mut pool, index, &mut metrics, &mut rng)?;
     }
 
     report::log_summary(&league, seed, seasons, clubs.len(), &metrics.totals);
@@ -49,6 +51,7 @@ fn main() -> anyhow::Result<()> {
     report::log_progression(&clubs, &origins, &metrics);
     report::log_youth(&clubs, &metrics, seasons);
     report::log_cup(&clubs, &metrics);
+    report::log_market(&clubs, &metrics, &pool, seasons);
     report::log_finance(&metrics.finance);
     report::log_seasons(&clubs, &metrics);
     report::log_table(&clubs, &metrics.table, seasons);

@@ -4,6 +4,7 @@ use back_game::domain::{
     cup::CUP_CLUBS,
     economy::Money,
     engine::{MatchEvent, MatchReport, Side},
+    market::{Band, Bid, Origin},
     player::PlayerId,
     position::Position,
     progression::Development,
@@ -25,6 +26,7 @@ pub struct Metrics {
     pub finance: FinanceMetrics,
     pub development: DevelopmentMetrics,
     pub youth: YouthMetrics,
+    pub market: MarketMetrics,
     pub seasons: Vec<SeasonSummary>,
     pub table: Vec<Standing>,
 }
@@ -160,6 +162,12 @@ pub struct Ledger {
     pub expenses: Money,
     pub league_prize: Money,
     pub cup_prize: Money,
+    pub purchases: Money,
+    pub sales: Money,
+    pub signings: u32,
+    pub signings_at_80: u32,
+    pub players_sold: u32,
+    pub dispensed: u32,
 }
 
 impl Ledger {
@@ -178,7 +186,51 @@ impl AddAssign for Ledger {
         self.expenses += other.expenses;
         self.league_prize += other.league_prize;
         self.cup_prize += other.cup_prize;
+        self.purchases += other.purchases;
+        self.sales += other.sales;
+        self.signings += other.signings;
+        self.signings_at_80 += other.signings_at_80;
+        self.players_sold += other.players_sold;
+        self.dispensed += other.dispensed;
     }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LotStats {
+    pub offered: u32,
+    pub sold: u32,
+    pub paid: Money,
+    pub asked: Money,
+}
+
+impl LotStats {
+    pub fn record(&mut self, starting_bid: Money, winner: Option<Bid<usize>>) {
+        self.offered += 1;
+        if let Some(bid) = winner {
+            self.sold += 1;
+            self.paid += bid.amount;
+            self.asked += starting_bid;
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Signing {
+    pub season: u32,
+    pub club: usize,
+    pub seller: Option<usize>,
+    pub name: String,
+    pub overall: u8,
+    pub origin: Origin,
+    pub price: Money,
+}
+
+#[derive(Debug, Default)]
+pub struct MarketMetrics {
+    pub by_band: BTreeMap<Band, LotStats>,
+    pub idle_sales: LotStats,
+    pub dispensed: u32,
+    pub signings: Vec<Signing>,
 }
 
 #[derive(Debug, Default)]

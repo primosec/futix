@@ -8,6 +8,7 @@ pub mod engine;
 pub mod fixtures;
 pub mod formation;
 pub mod injury;
+pub mod market;
 pub mod player;
 pub mod position;
 pub mod progression;

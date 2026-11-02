@@ -2,6 +2,7 @@ use std::{cmp::Reverse, collections::BTreeMap};
 
 use back_game::domain::{
     economy::Money,
+    market::Band,
     player::PlayerId,
     position::Position,
     roster::RosterPlayer,
@@ -9,7 +10,10 @@ use back_game::domain::{
 };
 
 use crate::{
-    metrics::{CupMetrics, FinanceMetrics, Metrics, SquadMetrics, Totals, correlation},
+    auction::Pool,
+    metrics::{
+        CupMetrics, FinanceMetrics, LotStats, Metrics, Signing, SquadMetrics, Totals, correlation,
+    },
     season::{Club, FORMATION},
 };
 
@@ -263,7 +267,70 @@ pub fn log_finance(finance: &FinanceMetrics) {
             season_money = %millions(ledger.season_money(), seasons),
             "money per season in millions by final position"
         );
+        tracing::info!(
+            rank = rank + 1,
+            spent = %millions(ledger.purchases, seasons),
+            received = %millions(ledger.sales, seasons),
+            signings = %per_match(ledger.signings, seasons),
+            signings_at_80_or_more = %per_match(ledger.signings_at_80, seasons),
+            players_sold = %per_match(ledger.players_sold, seasons),
+            dispensed = %per_match(ledger.dispensed, seasons),
+            "market per season by final position"
+        );
     }
+}
+
+pub fn log_market(clubs: &[Club], metrics: &Metrics, pool: &Pool, seasons: u32) {
+    let market = &metrics.market;
+    for band in Band::ALL {
+        let stats = market.by_band.get(&band).copied().unwrap_or_default();
+        log_lots(&format!("{band:?}"), &stats);
+        tracing::info!(band = ?band, left_in_pool = pool.size(band), "auction pool");
+    }
+    log_lots("IdleSale", &market.idle_sales);
+    let club_seasons = u32::try_from(clubs.len()).unwrap_or(u32::MAX) * seasons;
+    tracing::info!(
+        dispensed_per_club_season = %per_match(market.dispensed, club_seasons),
+        signings_per_club_season = %per_match(u32::try_from(market.signings.len()).unwrap_or(u32::MAX), club_seasons),
+        "squad turnover"
+    );
+
+    let mut signings: Vec<&Signing> = market.signings.iter().collect();
+    signings.sort_by_key(|signing| Reverse(signing.price));
+    for signing in signings.into_iter().take(TOP_LIST) {
+        tracing::info!(
+            season = signing.season + 1,
+            player = %signing.name,
+            overall = signing.overall,
+            origin = ?signing.origin,
+            club = club_name(clubs, signing.club),
+            seller = signing.seller.map_or("", |seller| club_name(clubs, seller)),
+            price = %millions(signing.price, 1),
+            "most expensive signing"
+        );
+    }
+}
+
+fn log_lots(kind: &str, stats: &LotStats) {
+    tracing::info!(
+        kind,
+        offered = stats.offered,
+        sold = %share(stats.sold, stats.offered),
+        average_price = %millions(stats.paid, stats.sold),
+        price_over_starting_bid = %ratio(stats.paid, stats.asked),
+        "auction lots"
+    );
+}
+
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "money values stay far below the largest integer an f64 holds exactly"
+)]
+fn ratio(part: Money, whole: Money) -> String {
+    if whole <= Money::ZERO {
+        return "0.00".to_owned();
+    }
+    format!("{:.2}", part.reais() as f64 / whole.reais() as f64)
 }
 
 pub fn log_seasons(clubs: &[Club], metrics: &Metrics) {

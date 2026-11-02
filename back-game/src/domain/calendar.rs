@@ -1,4 +1,5 @@
 pub const LEAGUE_DAYS_PER_WEEK: usize = 6;
+pub const PREPARATION_DAYS: usize = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Weekday {
@@ -9,6 +10,28 @@ pub enum Weekday {
     Friday,
     Saturday,
     Sunday,
+}
+
+impl Weekday {
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Monday => Self::Tuesday,
+            Self::Tuesday => Self::Wednesday,
+            Self::Wednesday => Self::Thursday,
+            Self::Thursday => Self::Friday,
+            Self::Friday => Self::Saturday,
+            Self::Saturday => Self::Sunday,
+            Self::Sunday => Self::Monday,
+        }
+    }
+}
+
+#[must_use]
+pub fn preparation(first_league_day: Weekday) -> Vec<Weekday> {
+    std::iter::successors(Some(first_league_day), |day| Some(day.next()))
+        .take(PREPARATION_DAYS)
+        .collect()
 }
 
 const LEAGUE_WEEKDAYS: [Weekday; LEAGUE_DAYS_PER_WEEK] = [
@@ -91,7 +114,7 @@ pub fn season(league_rounds: usize, cup_stages: usize) -> Vec<Day> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Day, Matchday, Weekday, season};
+    use super::{Day, Matchday, Weekday, preparation, season};
 
     fn league_rounds(days: &[Day]) -> Vec<usize> {
         days.iter()
@@ -154,6 +177,22 @@ mod tests {
             assert!(in_week.len() <= 7);
             assert_eq!(in_week.last().map(|day| day.weekday), Some(Weekday::Sunday));
         }
+    }
+
+    #[test]
+    fn the_preparation_week_ends_the_day_before_the_league_starts() {
+        assert_eq!(
+            preparation(Weekday::Friday),
+            vec![
+                Weekday::Friday,
+                Weekday::Saturday,
+                Weekday::Sunday,
+                Weekday::Monday,
+                Weekday::Tuesday,
+                Weekday::Wednesday,
+                Weekday::Thursday,
+            ]
+        );
     }
 
     #[test]

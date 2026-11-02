@@ -13,6 +13,7 @@ use back_game::{
         engine::{self, MatchReport, Side},
         fixtures::{Round, double_round_robin},
         formation::Formation,
+        market::{AUCTION_CLOSED_FINAL_DAYS, Wallet},
         player::PlayerId,
         progression::Progress,
         roster::{MAX_SQUAD, Roster, RosterPlayer},
@@ -25,7 +26,10 @@ use back_game::{
 use rand::{Rng, RngExt};
 use uuid::Uuid;
 
-use crate::metrics::{Ledger, Metrics, Prospect, SeasonSummary, correlation};
+use crate::{
+    auction::{Market, Pool},
+    metrics::{Ledger, Metrics, Prospect, SeasonSummary, correlation},
+};
 
 pub const FORMATION: Formation = Formation::F433;
 const STARTERS: usize = 11;
@@ -34,11 +38,16 @@ pub struct Club {
     pub name: String,
     pub roster: Roster,
     pub initial_strength: f64,
-    balance: Money,
+    pub wallet: Wallet,
     prizes_due: Money,
 }
 
-pub fn clubs_of(players: &[ImportedPlayer], league: &str, rng: &mut impl Rng) -> Vec<Club> {
+pub fn clubs_of(
+    players: &[ImportedPlayer],
+    league: &str,
+    pool: &mut Pool,
+    rng: &mut impl Rng,
+) -> Vec<Club> {
     let mut by_team: BTreeMap<&str, Vec<&ImportedPlayer>> = BTreeMap::new();
     for imported in players.iter().filter(|imported| imported.league == league) {
         by_team
@@ -65,12 +74,12 @@ pub fn clubs_of(players: &[ImportedPlayer], league: &str, rng: &mut impl Rng) ->
                 })
                 .collect();
             let mut roster = Roster::new(players);
-            roster.trim_to(MAX_SQUAD, None);
+            pool.add_released(roster.trim_to(MAX_SQUAD, None));
             Club {
                 name: name.to_owned(),
                 initial_strength: average_strength(strength(&roster)),
                 roster,
-                balance: Money::ZERO,
+                wallet: Wallet::default(),
                 prizes_due: Money::ZERO,
             }
         })
@@ -79,11 +88,12 @@ pub fn clubs_of(players: &[ImportedPlayer], league: &str, rng: &mut impl Rng) ->
 
 pub fn play_season(
     clubs: &mut [Club],
+    pool: &mut Pool,
     season: u32,
     metrics: &mut Metrics,
     rng: &mut impl Rng,
 ) -> anyhow::Result<()> {
-    promote_prospects(clubs, season, metrics, rng)?;
+    promote_prospects(clubs, pool, season, metrics, rng)?;
     let (strengths, ledgers) = open_books(clubs);
 
     let rounds = double_round_robin(clubs.len());
@@ -96,7 +106,9 @@ pub fn play_season(
     let count = clubs.len();
     let mut state = Season {
         clubs,
+        pool,
         metrics,
+        number: season,
         table: vec![Standing::default(); count],
         ledgers,
         away_this_week: vec![0; count],
@@ -105,7 +117,15 @@ pub fn play_season(
         seeds: Vec::new(),
     };
 
-    for day in calendar::season(rounds.len(), cup_stages) {
+    let days = calendar::season(rounds.len(), cup_stages);
+    let first_league_day = days.first().map_or(Weekday::Monday, |day| day.weekday);
+    for weekday in calendar::preparation(first_league_day) {
+        state.market_day(weekday, rng)?;
+        state.end_day(weekday);
+    }
+
+    let auction_days = days.len().saturating_sub(AUCTION_CLOSED_FINAL_DAYS);
+    for (index, day) in days.into_iter().enumerate() {
         match day.matchday {
             Matchday::League(index) => {
                 let round = rounds.get(index).context("league round out of range")?;
@@ -117,14 +137,18 @@ pub fn play_season(
             Matchday::Cup(_) => state.play_cup_round(rng)?,
             Matchday::Rest => {}
         }
+        if index < auction_days {
+            state.market_day(day.weekday, rng)?;
+        }
         state.end_day(day.weekday);
     }
-    state.close(season, &strengths);
+    state.close(&strengths);
     Ok(())
 }
 
 fn promote_prospects(
     clubs: &mut [Club],
+    pool: &mut Pool,
     season: u32,
     metrics: &mut Metrics,
     rng: &mut impl Rng,
@@ -151,6 +175,7 @@ fn promote_prospects(
         );
         let released = club.roster.promote(prospect);
         metrics.youth.released(&released);
+        pool.add_released(released);
     }
     Ok(())
 }
@@ -162,10 +187,14 @@ fn open_books(clubs: &mut [Club]) -> (Vec<u32>, Vec<Ledger>) {
         .iter_mut()
         .zip(&budgets)
         .map(|(club, budget)| {
-            club.balance = economy::opening_balance(club.balance, *budget, club.prizes_due);
+            club.wallet = Wallet::new(economy::opening_balance(
+                club.wallet.balance(),
+                *budget,
+                club.prizes_due,
+            ));
             club.prizes_due = Money::ZERO;
             Ledger {
-                opening: club.balance,
+                opening: club.wallet.balance(),
                 fixed_budget: *budget,
                 ..Ledger::default()
             }
@@ -176,7 +205,9 @@ fn open_books(clubs: &mut [Club]) -> (Vec<u32>, Vec<Ledger>) {
 
 struct Season<'a> {
     clubs: &'a mut [Club],
+    pool: &'a mut Pool,
     metrics: &'a mut Metrics,
+    number: u32,
     table: Vec<Standing>,
     ledgers: Vec<Ledger>,
     away_this_week: Vec<u32>,
@@ -257,7 +288,7 @@ impl Season<'_> {
                 self.metrics
                     .development
                     .record(club.roster.settle(sheet, &report, side));
-                club.balance += income.total();
+                club.wallet.credit(income.total());
             }
             if let Some(ledger) = self.ledgers.get_mut(index) {
                 ledger.tickets += income.tickets;
@@ -271,6 +302,17 @@ impl Season<'_> {
             *count += 1;
         }
         Ok(report)
+    }
+
+    fn market_day(&mut self, weekday: Weekday, rng: &mut impl Rng) -> anyhow::Result<()> {
+        Market {
+            clubs: &mut *self.clubs,
+            ledgers: &mut self.ledgers,
+            pool: &mut *self.pool,
+            metrics: &mut self.metrics.market,
+            season: self.number,
+        }
+        .run_day(weekday, rng)
     }
 
     fn sheet(&self, index: usize, tactic: Tactic) -> anyhow::Result<TeamSheet> {
@@ -296,14 +338,15 @@ impl Season<'_> {
                 .zip(&mut self.away_this_week)
             {
                 let expense = economy::weekly_expenses(*away);
-                club.balance -= expense;
+                club.wallet.debit(expense);
                 ledger.expenses += expense;
                 *away = 0;
             }
         }
     }
 
-    fn close(mut self, season: u32, strengths: &[u32]) {
+    fn close(mut self, strengths: &[u32]) {
+        let season = self.number;
         let order = standings::ranking(&self.table);
         let count = self.clubs.len();
         for (position, &index) in order.iter().enumerate() {

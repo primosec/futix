@@ -4,7 +4,7 @@ use super::{
     condition::Condition,
     engine::{MatchEvent, MatchReport, Side},
     formation::Formation,
-    player::PlayerId,
+    player::{Player, PlayerId},
     position::Position,
     progression::{Development, Participation, Progress},
     tactic::Tactic,
@@ -13,6 +13,7 @@ use super::{
 
 pub const MIN_SQUAD: usize = 15;
 pub const MAX_SQUAD: usize = 26;
+pub const MATCHDAY_SQUAD: usize = STARTERS + MAX_BENCH;
 const STARTERS: usize = 11;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +42,18 @@ pub enum LineupError {
     Sheet(#[from] TeamSheetError),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    Starter,
+    Reserve,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SquadError {
+    #[error("the squad already has {MAX_SQUAD} players")]
+    Full,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Roster {
     players: Vec<RosterPlayer>,
@@ -55,6 +68,99 @@ impl Roster {
     #[must_use]
     pub fn players(&self) -> &[RosterPlayer] {
         &self.players
+    }
+
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.players.len()
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.players.is_empty()
+    }
+
+    #[must_use]
+    pub const fn free_places(&self) -> usize {
+        MAX_SQUAD.saturating_sub(self.players.len())
+    }
+
+    pub fn sign(&mut self, player: RosterPlayer) -> Result<(), SquadError> {
+        if self.free_places() == 0 {
+            return Err(SquadError::Full);
+        }
+        self.players.push(player);
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: PlayerId) -> Option<RosterPlayer> {
+        let index = self
+            .players
+            .iter()
+            .position(|player| player.squad.id == id)?;
+        Some(self.players.remove(index))
+    }
+
+    #[must_use]
+    pub fn upgrade_for(&self, candidate: &Player, formation: Formation, role: Role) -> Option<u8> {
+        let slots = formation.slots();
+        let depth = match role {
+            Role::Starter => 0,
+            Role::Reserve => 1,
+        };
+        Position::ALL
+            .into_iter()
+            .filter(|position| {
+                slots.contains(position) && candidate.positions().contains(*position)
+            })
+            .filter_map(|position| {
+                let needed = slots.iter().filter(|slot| **slot == position).count();
+                let mut incumbents: Vec<u8> = self
+                    .players
+                    .iter()
+                    .map(|player| player.squad.player.overall_at(position).value())
+                    .collect();
+                incumbents.sort_unstable_by_key(|overall| Reverse(*overall));
+                let incumbent = incumbents
+                    .get((needed + depth).saturating_sub(1))
+                    .copied()
+                    .unwrap_or(0);
+                let gap = candidate
+                    .overall_at(position)
+                    .value()
+                    .saturating_sub(incumbent);
+                (gap > 0).then_some(gap)
+            })
+            .max()
+    }
+
+    #[must_use]
+    pub fn sale_candidate(&self, min_idle_matches: u8) -> Option<usize> {
+        if self.players.len() <= MIN_SQUAD {
+            return None;
+        }
+        let matchday = self.matchday_squad();
+        self.players
+            .iter()
+            .enumerate()
+            .filter(|(_, player)| {
+                !matchday.contains(&player.squad.id)
+                    && !player.progress.is_academy()
+                    && player.progress.idle_matches() >= min_idle_matches
+            })
+            .filter(|(index, _)| self.can_release(*index))
+            .max_by_key(|(_, player)| player.squad.player.overall())
+            .map(|(index, _)| index)
+    }
+
+    fn matchday_squad(&self) -> Vec<PlayerId> {
+        let mut ranked: Vec<&RosterPlayer> = self.players.iter().collect();
+        ranked.sort_by_key(|player| Reverse(player.squad.player.overall()));
+        ranked
+            .into_iter()
+            .take(MATCHDAY_SQUAD)
+            .map(|player| player.squad.id)
+            .collect()
     }
 
     pub fn pick_lineup(
@@ -178,13 +284,19 @@ impl Roster {
     }
 
     fn release_candidate(&self, keep: Option<PlayerId>) -> Option<usize> {
-        self.players
-            .iter()
-            .enumerate()
-            .filter(|(_, player)| Some(player.squad.id) != keep)
-            .filter(|(index, _)| self.can_release(*index))
-            .min_by_key(|(_, player)| player.squad.player.overall())
-            .map(|(index, _)| index)
+        let lowest = |spare_academy: bool| {
+            self.players
+                .iter()
+                .enumerate()
+                .filter(|(_, player)| {
+                    Some(player.squad.id) != keep
+                        && !(spare_academy && player.progress.is_academy())
+                })
+                .filter(|(index, _)| self.can_release(*index))
+                .min_by_key(|(_, player)| player.squad.player.overall())
+                .map(|(index, _)| index)
+        };
+        lowest(true).or_else(|| lowest(false))
     }
 
     #[must_use]
@@ -238,15 +350,16 @@ fn injury(report: &MatchReport, side: Side, id: PlayerId) -> Option<u8> {
 mod tests {
     use uuid::Uuid;
 
-    use super::{LineupError, MAX_SQUAD, Roster, RosterPlayer};
+    use super::{LineupError, MAX_SQUAD, Role, Roster, RosterPlayer, SquadError};
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
         engine::{Appearance, MatchEvent, MatchReport, Side, TeamStats},
         formation::Formation,
+        market::AI_SALE_IDLE_MATCHES,
         player::{Player, PlayerId, Positions},
         position::Position,
-        progression::{ACADEMY_SEASONS, IDLE_MATCHES_PER_DROP, Progress},
+        progression::{ACADEMY_SEASONS, IDLE_MATCHES_PER_DROP, Participation, Progress},
         rating::Rating,
         tactic::Tactic,
         team::SquadPlayer,
@@ -500,6 +613,88 @@ mod tests {
             .position(|player| player.squad.id == id(400))
             .expect("the only playmaker stays");
         assert!(!roster.can_release(playmaker));
+    }
+
+    #[test]
+    fn an_upgrade_is_measured_against_the_weakest_starter_of_the_position() {
+        let roster = roster();
+        let striker = |value| roster_player(500, Position::Ata, value).squad.player;
+        assert_eq!(
+            roster.upgrade_for(&striker(85), Formation::F442, Role::Starter),
+            Some(5)
+        );
+        assert_eq!(
+            roster.upgrade_for(&striker(80), Formation::F442, Role::Starter),
+            None
+        );
+        assert_eq!(
+            roster.upgrade_for(&striker(80), Formation::F442, Role::Reserve),
+            Some(3)
+        );
+        assert_eq!(
+            roster.upgrade_for(&striker(77), Formation::F442, Role::Reserve),
+            None
+        );
+        let playmaker = roster_player(501, Position::Mei, 95).squad.player;
+        assert_eq!(
+            roster.upgrade_for(&playmaker, Formation::F442, Role::Reserve),
+            None
+        );
+    }
+
+    #[test]
+    fn only_idle_players_outside_the_matchday_squad_go_up_for_sale() {
+        let mut roster = roster();
+        for extra in 200..208 {
+            roster.players.push(roster_player(
+                extra,
+                Position::Zag,
+                60 + u8::try_from(extra - 200).expect("small"),
+            ));
+        }
+        assert_eq!(roster.sale_candidate(AI_SALE_IDLE_MATCHES), None);
+
+        for player in &mut roster.players {
+            for _ in 0..AI_SALE_IDLE_MATCHES {
+                player
+                    .progress
+                    .record_match(&mut player.squad.player, Participation::Unused, 0);
+            }
+        }
+        let index = roster
+            .sale_candidate(AI_SALE_IDLE_MATCHES)
+            .expect("an idle reserve");
+        assert_eq!(roster.players()[index].squad.id, id(203));
+    }
+
+    #[test]
+    fn signing_respects_the_squad_limit_and_players_can_leave() {
+        let mut roster = roster();
+        for extra in 200..212 {
+            roster
+                .sign(roster_player(extra, Position::Zag, 65))
+                .expect("free place");
+        }
+        assert_eq!(roster.free_places(), 0);
+        assert_eq!(
+            roster.sign(roster_player(300, Position::Ata, 70)),
+            Err(SquadError::Full)
+        );
+        let leaving = roster.remove(id(205)).expect("player in squad");
+        assert_eq!(leaving.squad.id, id(205));
+        assert_eq!(roster.len(), MAX_SQUAD - 1);
+        assert_eq!(roster.remove(id(205)), None);
+    }
+
+    #[test]
+    fn trimming_spares_players_still_in_the_academy() {
+        let mut roster = roster();
+        let mut prospect = roster_player(600, Position::Zag, 55);
+        prospect.progress = Progress::academy(Rating::new(80).expect("valid rating"));
+        roster.players.push(prospect);
+        let released = roster.trim_to(14, None);
+        let released_ids: Vec<PlayerId> = released.iter().map(|player| player.squad.id).collect();
+        assert_eq!(released_ids, vec![id(100)]);
     }
 
     #[test]
