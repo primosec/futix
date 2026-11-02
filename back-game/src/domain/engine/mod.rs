@@ -1,12 +1,17 @@
 mod chance;
 mod sectors;
+mod shootout;
 mod state;
 mod substitution;
 
-use std::{cmp::Reverse, collections::BinaryHeap};
+use std::{
+    cmp::{Ordering, Reverse},
+    collections::BinaryHeap,
+};
 
 use rand::{Rng, RngExt};
 
+pub use self::shootout::{PenaltyKick, Shootout};
 use self::{chance::Possession, state::SideState};
 use super::{
     injury::injury_chance,
@@ -87,6 +92,18 @@ pub struct MatchReport {
     pub away: TeamStats,
     pub events: Vec<MatchEvent>,
     pub appearances: Vec<Appearance>,
+    pub shootout: Option<Shootout>,
+}
+
+impl MatchReport {
+    #[must_use]
+    pub fn winner(&self) -> Option<Side> {
+        match self.home.goals.cmp(&self.away.goals) {
+            Ordering::Greater => Some(Side::Home),
+            Ordering::Less => Some(Side::Away),
+            Ordering::Equal => self.shootout.as_ref().map(|shootout| shootout.winner),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -135,6 +152,14 @@ impl Live {
 }
 
 pub fn simulate(home: &TeamSheet, away: &TeamSheet, rng: &mut impl Rng) -> MatchReport {
+    play(home, away, false, rng)
+}
+
+pub fn simulate_knockout(home: &TeamSheet, away: &TeamSheet, rng: &mut impl Rng) -> MatchReport {
+    play(home, away, true, rng)
+}
+
+fn play(home: &TeamSheet, away: &TeamSheet, knockout: bool, rng: &mut impl Rng) -> MatchReport {
     let mut sides = [
         SideState::new(Side::Home, home),
         SideState::new(Side::Away, away),
@@ -172,6 +197,8 @@ pub fn simulate(home: &TeamSheet, away: &TeamSheet, rng: &mut impl Rng) -> Match
     }
 
     let [home_team, away_team] = sides;
+    let shootout = (knockout && home_team.stats.goals == away_team.stats.goals)
+        .then(|| shootout::take(&home_team, &away_team, rng));
     let (mut home_stats, mut appearances) = home_team.finish();
     let (mut away_stats, away_appearances) = away_team.finish();
     appearances.extend(away_appearances);
@@ -183,6 +210,7 @@ pub fn simulate(home: &TeamSheet, away: &TeamSheet, rng: &mut impl Rng) -> Match
         away: away_stats,
         events: live.events,
         appearances,
+        shootout,
     }
 }
 
@@ -232,7 +260,7 @@ mod tests {
     use rand::{SeedableRng, rngs::ChaCha8Rng};
     use uuid::Uuid;
 
-    use super::{MatchEvent, MatchReport, Side, SubstitutionReason, simulate};
+    use super::{MatchEvent, MatchReport, Side, SubstitutionReason, simulate, simulate_knockout};
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
@@ -623,6 +651,71 @@ mod tests {
                 0
             );
         }
+    }
+
+    #[test]
+    fn league_matches_never_go_to_penalties() {
+        let home = team(1_000, 75, Formation::F442, Tactic::Equilibrado);
+        let away = team(2_000, 75, Formation::F442, Tactic::Equilibrado);
+        for seed in 0..200 {
+            assert_eq!(play(&home, &away, seed).shootout, None);
+        }
+    }
+
+    #[test]
+    fn knockout_matches_always_have_a_winner() {
+        let home = team(1_000, 75, Formation::F442, Tactic::Equilibrado);
+        let away = team(2_000, 75, Formation::F442, Tactic::Equilibrado);
+        let mut shootouts = 0;
+        for seed in 0..500 {
+            let report = simulate_knockout(&home, &away, &mut ChaCha8Rng::seed_from_u64(seed));
+            assert!(report.winner().is_some());
+            let drawn = report.home.goals == report.away.goals;
+            assert_eq!(report.shootout.is_some(), drawn);
+            let Some(shootout) = report.shootout else {
+                continue;
+            };
+            shootouts += 1;
+            let scored = |side| {
+                shootout
+                    .kicks
+                    .iter()
+                    .filter(|kick| kick.side == side && kick.scored)
+                    .count()
+            };
+            assert_eq!(scored(Side::Home), usize::from(shootout.home));
+            assert_eq!(scored(Side::Away), usize::from(shootout.away));
+            assert_ne!(shootout.home, shootout.away);
+            let kicks = |side| {
+                shootout
+                    .kicks
+                    .iter()
+                    .filter(|kick| kick.side == side)
+                    .count()
+            };
+            assert!(kicks(Side::Home) >= 3 && kicks(Side::Away) >= 3);
+            assert!(kicks(Side::Home).abs_diff(kicks(Side::Away)) <= 1);
+        }
+        assert!(shootouts > 50, "{shootouts} shootouts in 500 matches");
+    }
+
+    #[test]
+    fn better_finishers_win_more_shootouts() {
+        let sharp = team(1_000, 85, Formation::F442, Tactic::Retranca);
+        let blunt = team(2_000, 60, Formation::F442, Tactic::Retranca);
+        let (mut sharp_wins, mut blunt_wins) = (0, 0);
+        for seed in 0..3_000 {
+            let report = simulate_knockout(&blunt, &sharp, &mut ChaCha8Rng::seed_from_u64(seed));
+            match report.shootout.map(|shootout| shootout.winner) {
+                Some(Side::Away) => sharp_wins += 1,
+                Some(Side::Home) => blunt_wins += 1,
+                None => {}
+            }
+        }
+        assert!(
+            sharp_wins > blunt_wins,
+            "sharp {sharp_wins} blunt {blunt_wins}"
+        );
     }
 
     #[test]

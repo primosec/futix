@@ -9,7 +9,7 @@ use super::{
 };
 
 pub const MAX_NAME_LENGTH: usize = 80;
-const MAX_IMPROVEMENT_PASSES: usize = 99;
+const MAX_ADJUSTMENT_PASSES: usize = 99;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlayerId(Uuid);
@@ -155,14 +155,9 @@ impl Player {
             return false;
         }
         let target = current + 1;
-        let weights = self.positions.primary().overall_weights();
-        let mut kinds: Vec<AttributeKind> = AttributeKind::ALL
-            .into_iter()
-            .filter(|kind| weights.get(*kind) > 0)
-            .collect();
-        kinds.sort_by_key(|kind| Reverse(weights.get(*kind)));
+        let kinds = self.kinds_by_weight();
 
-        for _ in 0..MAX_IMPROVEMENT_PASSES {
+        for _ in 0..MAX_ADJUSTMENT_PASSES {
             let mut raised = false;
             for kind in &kinds {
                 raised |= self.attributes.raise(*kind);
@@ -175,6 +170,39 @@ impl Player {
             }
         }
         false
+    }
+
+    pub fn decline(&mut self) -> bool {
+        let current = self.overall().value();
+        if current <= Rating::MIN {
+            return false;
+        }
+        let target = current - 1;
+        let kinds = self.kinds_by_weight();
+
+        for _ in 0..MAX_ADJUSTMENT_PASSES {
+            let mut lowered = false;
+            for kind in &kinds {
+                lowered |= self.attributes.lower(*kind);
+                if self.overall().value() <= target {
+                    return true;
+                }
+            }
+            if !lowered {
+                return false;
+            }
+        }
+        false
+    }
+
+    fn kinds_by_weight(&self) -> Vec<AttributeKind> {
+        let weights = self.positions.primary().overall_weights();
+        let mut kinds: Vec<AttributeKind> = AttributeKind::ALL
+            .into_iter()
+            .filter(|kind| weights.get(*kind) > 0)
+            .collect();
+        kinds.sort_by_key(|kind| Reverse(weights.get(*kind)));
+        kinds
     }
 
     fn weighted_overall(&self, position: Position) -> Rating {
@@ -231,6 +259,35 @@ mod tests {
         let mut player = uniform_striker(99);
         assert!(!player.improve());
         assert_eq!(player.overall().value(), 99);
+    }
+
+    #[test]
+    fn decline_lowers_the_overall_by_one_starting_with_the_heaviest_attribute() {
+        let mut player = uniform_striker(70);
+        assert!(player.decline());
+        assert_eq!(player.overall().value(), 69);
+        assert_eq!(player.attributes().finalizacao.value(), 69);
+        assert_eq!(player.attributes().defesa.value(), 70);
+    }
+
+    #[test]
+    fn decline_and_improve_walk_the_same_path() {
+        let mut player = uniform_striker(75);
+        for expected in (60..75).rev() {
+            assert!(player.decline());
+            assert_eq!(player.overall().value(), expected);
+        }
+        for expected in 61..=75 {
+            assert!(player.improve());
+            assert_eq!(player.overall().value(), expected);
+        }
+    }
+
+    #[test]
+    fn decline_stops_at_the_minimum() {
+        let mut player = uniform_striker(1);
+        assert!(!player.decline());
+        assert_eq!(player.overall().value(), 1);
     }
 
     fn rating(value: u8) -> Rating {

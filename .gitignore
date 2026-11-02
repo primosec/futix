@@ -32,6 +32,15 @@ infra/postgres/certs/
 *.dump
 *.backup
 
+# Músicas do jogo: arquivos pesados e com direitos autorais, ficam só na máquina
+*.mp3
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.wav
+*.flac
+
 # Arquivos compactados (pacotes para copiar entre máquinas)
 *.zip
 *.7z

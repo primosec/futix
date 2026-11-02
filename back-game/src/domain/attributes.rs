@@ -95,6 +95,14 @@ impl Attributes {
         true
     }
 
+    pub fn lower(&mut self, kind: AttributeKind) -> bool {
+        let Some(Ok(lowered)) = self.get(kind).value().checked_sub(1).map(Rating::new) else {
+            return false;
+        };
+        *self.field_mut(kind) = lowered;
+        true
+    }
+
     const fn field_mut(&mut self, kind: AttributeKind) -> &mut Rating {
         match kind {
             AttributeKind::Velocidade => &mut self.velocidade,
@@ -129,6 +137,7 @@ impl Attributes {
 #[cfg(test)]
 mod tests {
     use super::{AttributeKind, AttributeWeights, Attributes};
+    use crate::domain::rating::Rating;
 
     #[test]
     fn raise_adds_one_point_up_to_the_maximum() {
@@ -139,7 +148,16 @@ mod tests {
         assert_eq!(attributes.get(AttributeKind::Passe).value(), 99);
         assert_eq!(attributes.get(AttributeKind::Drible).value(), 98);
     }
-    use crate::domain::rating::Rating;
+
+    #[test]
+    fn lower_removes_one_point_down_to_the_minimum() {
+        let mut attributes = uniform(2);
+        assert!(attributes.lower(AttributeKind::Defesa));
+        assert_eq!(attributes.get(AttributeKind::Defesa).value(), 1);
+        assert!(!attributes.lower(AttributeKind::Defesa));
+        assert_eq!(attributes.get(AttributeKind::Defesa).value(), 1);
+        assert_eq!(attributes.get(AttributeKind::Fisico).value(), 2);
+    }
 
     fn uniform(value: u8) -> Attributes {
         let rating = Rating::new(value).expect("valid rating");

@@ -6,11 +6,13 @@ use super::{
     formation::Formation,
     player::PlayerId,
     position::Position,
-    progression::{CONTRIBUTION_XP, Progress, STARTER_XP, SUBSTITUTE_XP},
+    progression::{Development, Participation, Progress},
     tactic::Tactic,
     team::{MAX_BENCH, SquadPlayer, TeamSheet, TeamSheetError},
 };
 
+pub const MIN_SQUAD: usize = 15;
+pub const MAX_SQUAD: usize = 26;
 const STARTERS: usize = 11;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +20,17 @@ pub struct RosterPlayer {
     pub squad: SquadPlayer,
     pub progress: Progress,
     pub injured_for: u8,
+}
+
+impl RosterPlayer {
+    #[must_use]
+    pub const fn new(squad: SquadPlayer, progress: Progress) -> Self {
+        Self {
+            squad,
+            progress,
+            injured_for: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -89,13 +102,12 @@ impl Roster {
         Ok(TeamSheet::new(formation, tactic, starters, bench)?)
     }
 
-    pub fn settle(&mut self, sheet: &TeamSheet, report: &MatchReport, side: Side) {
-        for player in &mut self.players {
-            player.injured_for = player.injured_for.saturating_sub(1);
-        }
-
+    pub fn settle(&mut self, sheet: &TeamSheet, report: &MatchReport, side: Side) -> Development {
+        let mut development = Development::default();
         for player in &mut self.players {
             let id = player.squad.id;
+            let was_injured = player.injured_for > 0;
+            player.injured_for = player.injured_for.saturating_sub(1);
             let appearance = report
                 .appearances
                 .iter()
@@ -110,19 +122,25 @@ impl Roster {
                 None => player.squad.condition.after_rest(),
             };
 
-            let xp = match appearance {
-                Some(_) if sheet.starters().iter().any(|starter| starter.id == id) => STARTER_XP,
-                Some(_) => SUBSTITUTE_XP,
-                None => 0,
-            } + CONTRIBUTION_XP * contributions(report, side, id);
-            if xp > 0 {
-                player.progress.gain(&mut player.squad.player, xp);
-            }
+            let participation = match appearance {
+                Some(_) if sheet.starters().iter().any(|starter| starter.id == id) => {
+                    Participation::Starter
+                }
+                Some(_) => Participation::Substitute,
+                None if was_injured => Participation::Injured,
+                None => Participation::Unused,
+            };
+            development += player.progress.record_match(
+                &mut player.squad.player,
+                participation,
+                contributions(report, side, id),
+            );
 
             if let Some(matches_out) = injury(report, side, id) {
                 player.injured_for = matches_out;
             }
         }
+        development
     }
 
     pub fn rest_day(&mut self) {
@@ -135,7 +153,49 @@ impl Roster {
         for player in &mut self.players {
             player.squad.condition = Condition::FULL;
             player.injured_for = 0;
+            player.progress.start_season();
         }
+    }
+
+    pub fn promote(&mut self, prospect: RosterPlayer) -> Vec<RosterPlayer> {
+        let keep = prospect.squad.id;
+        self.players.push(prospect);
+        self.trim_to(MAX_SQUAD, Some(keep))
+    }
+
+    pub fn trim_to(&mut self, max: usize, keep: Option<PlayerId>) -> Vec<RosterPlayer> {
+        let mut released = Vec::new();
+        while self.players.len() > max {
+            let candidate = self
+                .release_candidate(keep)
+                .or_else(|| self.release_candidate(None));
+            let Some(index) = candidate else {
+                break;
+            };
+            released.push(self.players.remove(index));
+        }
+        released
+    }
+
+    fn release_candidate(&self, keep: Option<PlayerId>) -> Option<usize> {
+        self.players
+            .iter()
+            .enumerate()
+            .filter(|(_, player)| Some(player.squad.id) != keep)
+            .filter(|(index, _)| self.can_release(*index))
+            .min_by_key(|(_, player)| player.squad.player.overall())
+            .map(|(index, _)| index)
+    }
+
+    #[must_use]
+    pub fn can_release(&self, index: usize) -> bool {
+        let Some(leaving) = self.players.get(index) else {
+            return false;
+        };
+        let position = leaving.squad.player.positions().primary();
+        self.players.iter().enumerate().any(|(other, player)| {
+            other != index && player.squad.player.positions().contains(position)
+        })
     }
 }
 
@@ -178,7 +238,7 @@ fn injury(report: &MatchReport, side: Side, id: PlayerId) -> Option<u8> {
 mod tests {
     use uuid::Uuid;
 
-    use super::{LineupError, Roster, RosterPlayer};
+    use super::{LineupError, MAX_SQUAD, Roster, RosterPlayer};
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
@@ -186,7 +246,7 @@ mod tests {
         formation::Formation,
         player::{Player, PlayerId, Positions},
         position::Position,
-        progression::Progress,
+        progression::{ACADEMY_SEASONS, IDLE_MATCHES_PER_DROP, Progress},
         rating::Rating,
         tactic::Tactic,
         team::SquadPlayer,
@@ -207,16 +267,15 @@ mod tests {
             fisico: rating,
             goleiro: rating,
         };
-        RosterPlayer {
-            squad: SquadPlayer {
+        RosterPlayer::new(
+            SquadPlayer {
                 id: id(value_id),
                 player: Player::new("Jogador", Positions::new(position, []), attributes, 25)
                     .expect("valid player"),
                 condition: Condition::FULL,
             },
-            progress: Progress::new(Rating::new(90).expect("valid rating")),
-            injured_for: 0,
-        }
+            Progress::new(Rating::new(90).expect("valid rating")),
+        )
     }
 
     fn roster() -> Roster {
@@ -242,6 +301,7 @@ mod tests {
             away: TeamStats::default(),
             events,
             appearances,
+            shootout: None,
         }
     }
 
@@ -383,6 +443,80 @@ mod tests {
             .find(|player| player.squad.id == id(102))
             .expect("player in roster");
         assert_eq!(reserve.injured_for, 0);
+    }
+
+    #[test]
+    fn players_left_out_for_too_long_lose_rhythm() {
+        let mut roster = roster();
+        let sheet = roster
+            .pick_lineup(Formation::F442, Tactic::Equilibrado)
+            .expect("valid lineup");
+        let before = roster.players()[13].squad.player.overall().value();
+        let empty = report_with(Vec::new(), Vec::new());
+        let mut declined = 0;
+        for _ in 0..IDLE_MATCHES_PER_DROP {
+            declined += u32::from(roster.settle(&sheet, &empty, Side::Home).declined);
+        }
+        assert_eq!(declined, 14);
+        assert_eq!(
+            roster.players()[13].squad.player.overall().value(),
+            before - 1
+        );
+    }
+
+    #[test]
+    fn promote_keeps_the_prospect_and_releases_the_weakest_covered_player() {
+        let mut roster = roster();
+        for extra in 200..212 {
+            roster.players.push(roster_player(extra, Position::Zag, 65));
+        }
+        assert_eq!(roster.players().len(), MAX_SQUAD);
+
+        let mut prospect = roster_player(300, Position::Ata, 55);
+        prospect.progress = Progress::academy(Rating::new(80).expect("valid rating"));
+        let released = roster.promote(prospect);
+
+        assert_eq!(roster.players().len(), MAX_SQUAD);
+        assert!(
+            roster
+                .players()
+                .iter()
+                .any(|player| player.squad.id == id(300))
+        );
+        let released_ids: Vec<PlayerId> = released.iter().map(|player| player.squad.id).collect();
+        assert_eq!(released_ids, vec![id(200)]);
+    }
+
+    #[test]
+    fn trimming_never_leaves_a_position_uncovered() {
+        let mut roster = roster();
+        roster.players.push(roster_player(400, Position::Mei, 60));
+        let released = roster.trim_to(14, None);
+        let released_ids: Vec<PlayerId> = released.iter().map(|player| player.squad.id).collect();
+        assert_eq!(released_ids, vec![id(100)]);
+        let playmaker = roster
+            .players()
+            .iter()
+            .position(|player| player.squad.id == id(400))
+            .expect("the only playmaker stays");
+        assert!(!roster.can_release(playmaker));
+    }
+
+    #[test]
+    fn prospects_leave_the_academy_after_their_seasons_there() {
+        let mut roster = roster();
+        roster.players[13].progress = Progress::academy(Rating::new(80).expect("valid rating"));
+        for _ in 1..ACADEMY_SEASONS {
+            roster.start_season();
+            assert!(roster.players()[13].progress.is_academy());
+        }
+        roster.start_season();
+        assert!(
+            roster
+                .players()
+                .iter()
+                .all(|player| !player.progress.is_academy())
+        );
     }
 
     #[test]
