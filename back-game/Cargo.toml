@@ -4,10 +4,12 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
+default-run = "back-game"
 
 [dependencies]
 anyhow = "1.0.104"
 axum = "0.8.9"
+csv = "1.4.0"
 dotenvy = "0.15.7"
 secrecy = "0.10.3"
 serde = { version = "1.0.229", features = ["derive"] }

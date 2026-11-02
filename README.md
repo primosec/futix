@@ -15,8 +15,8 @@ Manager de futebol *full tactics* para jogar com amigos, no navegador (PWA).
 
 ## Configuração
 
-1. **Banco:** siga `infra/postgres/README.md` na máquina com Docker.
-2. **Backend:** copie `back-game/.env.example` para `back-game/.env` e preencha com o IP e as senhas do banco.
+1. **Banco:** Postgres 18 instalado no Windows; siga `infra/postgres/local/README.md`. A configuração com Docker em `infra/postgres/` fica para quando o jogo for para um servidor.
+2. **Backend:** copie `back-game/.env.example` para `back-game/.env` e preencha com as senhas dos papéis do banco.
 3. **Rust:** a versão está fixada em `back-game/rust-toolchain.toml`. O primeiro comando `cargo` dentro da pasta baixa essa versão se ela ainda não estiver instalada.
 
 ## Ferramentas
@@ -44,6 +44,16 @@ A API sobe em `http://127.0.0.1:8080`:
 | `GET /readyz` | `200 {"status":"ready"}` se o banco responde; `503` em `application/problem+json` se não |
 
 `Ctrl+C` encerra de forma graciosa: para de aceitar conexões, termina as que estão em andamento e fecha o pool do banco.
+
+## Importar a base da EA
+
+Dentro de `back-game/`, com o arquivo da EA em `players/`:
+
+```
+cargo run --bin import_ea -- ..\players\male_players.csv
+```
+
+Converte os jogadores para o modelo do jogo e mostra, por posição, a diferença entre o overall calculado e o da EA. Ainda não grava no banco.
 
 ## Verificação do backend
 
