@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO league_members (league_id, user_id)\n        VALUES ($1, $2)\n        ON CONFLICT ON CONSTRAINT pk_league_members DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "60cd60dbe2a2b6179db400ce6bcb93f07d5d458027dfb959ff76263488c5e8d8"
+}

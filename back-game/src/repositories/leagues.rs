@@ -1,0 +1,127 @@
+use sqlx::{PgConnection, PgExecutor};
+use uuid::Uuid;
+
+pub const CODE_CONSTRAINT: &str = "uq_leagues_code";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeagueRow {
+    pub id: Uuid,
+    pub code: String,
+    pub name: String,
+    pub mode: String,
+    pub owner_id: Uuid,
+    pub members: i64,
+}
+
+pub async fn insert(
+    connection: &mut PgConnection,
+    code: &str,
+    name: &str,
+    mode: &str,
+    owner_id: Uuid,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        INSERT INTO leagues (code, name, mode, owner_id)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id
+        "#,
+        code,
+        name,
+        mode,
+        owner_id,
+    )
+    .fetch_one(connection)
+    .await
+}
+
+pub async fn lock_by_code(
+    connection: &mut PgConnection,
+    code: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!("SELECT id FROM leagues WHERE code = $1 FOR UPDATE", code,)
+        .fetch_optional(connection)
+        .await
+}
+
+pub async fn count_members(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM league_members WHERE league_id = $1"#,
+        league_id,
+    )
+    .fetch_one(connection)
+    .await
+}
+
+pub async fn add_member(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    user_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query!(
+        r#"
+        INSERT INTO league_members (league_id, user_id)
+        VALUES ($1, $2)
+        ON CONFLICT ON CONSTRAINT pk_league_members DO NOTHING
+        "#,
+        league_id,
+        user_id,
+    )
+    .execute(connection)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub async fn find_for_member(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<LeagueRow>, sqlx::Error> {
+    sqlx::query_as!(
+        LeagueRow,
+        r#"
+        SELECT
+            l.id,
+            l.code,
+            l.name,
+            l.mode,
+            l.owner_id,
+            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!"
+        FROM leagues l
+        JOIN league_members m ON m.league_id = l.id
+        WHERE l.id = $1 AND m.user_id = $2
+        "#,
+        league_id,
+        user_id,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+pub async fn list_for_member(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+) -> Result<Vec<LeagueRow>, sqlx::Error> {
+    sqlx::query_as!(
+        LeagueRow,
+        r#"
+        SELECT
+            l.id,
+            l.code,
+            l.name,
+            l.mode,
+            l.owner_id,
+            (SELECT count(*) FROM league_members c WHERE c.league_id = l.id) AS "members!"
+        FROM leagues l
+        JOIN league_members m ON m.league_id = l.id
+        WHERE m.user_id = $1
+        ORDER BY m.joined_at, l.id
+        "#,
+        user_id,
+    )
+    .fetch_all(executor)
+    .await
+}

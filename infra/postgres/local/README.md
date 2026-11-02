@@ -57,3 +57,25 @@ No `back-game/.env`, use `127.0.0.1` como host e as senhas definidas no passo 2:
 DATABASE_URL=postgres://gamefut_app:<senha>@127.0.0.1:5432/gamefut
 MIGRATOR_DATABASE_URL=postgres://gamefut_migrator:<senha>@127.0.0.1:5432/gamefut
 ```
+
+## Papel de teste (uma vez)
+
+Os testes de integração do backend criam um banco novo por teste, em UTF-8, e apagam no fim. Para isso existe o papel `gamefut_test`, que só pode criar bancos (não é superusuário e não acessa o banco `gamefut`). Na raiz do repositório:
+
+```
+powershell -ExecutionPolicy Bypass -File infra\postgres\local\test-role.ps1
+```
+
+O script cria o papel e o banco `gamefut_test` (ou só troca a senha, se já existirem) e grava a `TEST_DATABASE_URL` no `back-game/.env`. Ele só pede a senha do `postgres`, e a senha nova não aparece na tela. Pode rodar de novo quando quiser trocar a senha.
+
+Os bancos de teste se chamam `gamefut_t_...`. Se um teste quebrar no meio, o banco dele é apagado automaticamente por um teste que rodar mais de 1 hora depois.
+
+## Migrations
+
+Dentro de `back-game/`, com o `.env` preenchido (usa o papel `gamefut_migrator`):
+
+```
+sqlx migrate run --database-url $env:MIGRATOR_DATABASE_URL
+```
+
+No PowerShell, carregue antes as variáveis do `.env` ou cole a URL do `MIGRATOR_DATABASE_URL`. As permissões do `gamefut_app` nas tabelas novas vêm sozinhas (privilégios padrão do `setup.sql`).

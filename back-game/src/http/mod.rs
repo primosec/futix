@@ -1,4 +1,6 @@
 mod health;
+pub mod session;
+mod v1;
 
 use std::time::Duration;
 
@@ -26,6 +28,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(health::liveness))
         .route("/readyz", get(health::readiness))
+        .nest("/v1", v1::router())
         .fallback(not_found)
         .with_state(state)
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))

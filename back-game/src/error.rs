@@ -5,6 +5,11 @@ use axum::{
 };
 use serde_json::json;
 
+use crate::{
+    domain::{account::AccountError, league::LeagueError},
+    services::{accounts::AccountsError, leagues::LeaguesError},
+};
+
 const PROBLEM_JSON: HeaderValue = HeaderValue::from_static("application/problem+json");
 
 #[derive(Debug, thiserror::Error)]
@@ -13,6 +18,18 @@ pub enum AppError {
     NotFound,
     #[error("service unavailable")]
     Unavailable,
+    #[error("unauthorized: {0}")]
+    Unauthorized(&'static str),
+    #[error("forbidden")]
+    Forbidden,
+    #[error("conflict: {0}")]
+    Conflict(&'static str),
+    #[error("unprocessable: {0}")]
+    Unprocessable(&'static str),
+    #[error("too many requests")]
+    TooManyRequests,
+    #[error("invalid request")]
+    Rejected(StatusCode),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -22,6 +39,12 @@ impl AppError {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            Self::Rejected(status) => *status,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -30,7 +53,63 @@ impl AppError {
         match self {
             Self::NotFound => "not_found",
             Self::Unavailable => "unavailable",
+            Self::Unauthorized(code) | Self::Conflict(code) | Self::Unprocessable(code) => code,
+            Self::Forbidden => "forbidden",
+            Self::TooManyRequests => "too_many_requests",
+            Self::Rejected(_) => "invalid_request",
             Self::Internal(_) => "internal",
+        }
+    }
+}
+
+impl From<AccountError> for AppError {
+    fn from(error: AccountError) -> Self {
+        Self::Unprocessable(match error {
+            AccountError::InvalidEmail => "invalid_email",
+            AccountError::PasswordTooShort => "password_too_short",
+            AccountError::PasswordTooLong => "password_too_long",
+            AccountError::InvalidDisplayName => "invalid_display_name",
+            AccountError::UnknownRole => "invalid_role",
+        })
+    }
+}
+
+impl From<LeagueError> for AppError {
+    fn from(error: LeagueError) -> Self {
+        Self::Unprocessable(match error {
+            LeagueError::InvalidCode => "invalid_code",
+            LeagueError::InvalidName => "invalid_league_name",
+            LeagueError::UnknownMode => "invalid_mode",
+        })
+    }
+}
+
+impl From<AccountsError> for AppError {
+    fn from(error: AccountsError) -> Self {
+        match error {
+            AccountsError::Invalid(invalid) => invalid.into(),
+            AccountsError::InvalidInvite => Self::Unprocessable("invalid_invite"),
+            AccountsError::EmailTaken => Self::Conflict("email_taken"),
+            AccountsError::InvalidCredentials => Self::Unauthorized("invalid_credentials"),
+            AccountsError::TooManyAttempts => Self::TooManyRequests,
+            AccountsError::Forbidden => Self::Forbidden,
+            AccountsError::Security(_) | AccountsError::Task(_) | AccountsError::Database(_) => {
+                Self::Internal(error.into())
+            }
+        }
+    }
+}
+
+impl From<LeaguesError> for AppError {
+    fn from(error: LeaguesError) -> Self {
+        match error {
+            LeaguesError::Invalid(invalid) => invalid.into(),
+            LeaguesError::NotFound => Self::NotFound,
+            LeaguesError::AlreadyMember => Self::Conflict("already_member"),
+            LeaguesError::Full => Self::Conflict("league_full"),
+            LeaguesError::CodeExhausted | LeaguesError::Security(_) | LeaguesError::Database(_) => {
+                Self::Internal(error.into())
+            }
         }
     }
 }

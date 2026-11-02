@@ -16,8 +16,9 @@ Manager de futebol *full tactics* para jogar com amigos, no navegador (PWA).
 ## Configuração
 
 1. **Banco:** Postgres 18 instalado no Windows; siga `infra/postgres/local/README.md`. A configuração com Docker em `infra/postgres/` fica para quando o jogo for para um servidor.
-2. **Backend:** copie `back-game/.env.example` para `back-game/.env` e preencha com as senhas dos papéis do banco.
-3. **Rust:** a versão está fixada em `back-game/rust-toolchain.toml`. O primeiro comando `cargo` dentro da pasta baixa essa versão se ela ainda não estiver instalada.
+2. **Backend:** copie `back-game/.env.example` para `back-game/.env` e preencha com as senhas dos papéis do banco. O papel de teste (`TEST_DATABASE_URL`) é criado pelo `infra/postgres/local/test-role.ps1`.
+3. **Migrations:** dentro de `back-game/`, `sqlx migrate run --database-url <MIGRATOR_DATABASE_URL>` (detalhes em `infra/postgres/local/README.md`). O código confere as consultas contra o banco migrado na compilação.
+4. **Rust:** a versão está fixada em `back-game/rust-toolchain.toml`. O primeiro comando `cargo` dentro da pasta baixa essa versão se ela ainda não estiver instalada.
 
 ## Ferramentas
 
@@ -42,6 +43,26 @@ A API sobe em `http://127.0.0.1:8080`:
 |---|---|
 | `GET /healthz` | `200 {"status":"ok"}` se o processo está vivo |
 | `GET /readyz` | `200 {"status":"ready"}` se o banco responde; `503` em `application/problem+json` se não |
+| `POST /v1/auth/register` | Cadastro com o código do convite, e-mail, nome do técnico e senha; já entra logado (`201` + cookie de sessão) |
+| `POST /v1/auth/login` | Entra com e-mail e senha (`200` + cookie); 5 erros seguidos bloqueiam o e-mail por 15 minutos (`429`) |
+| `POST /v1/auth/logout` | Encerra a sessão (`204`) |
+| `GET /v1/me` | Usuário logado |
+| `POST /v1/invites` | Cria um convite (só administrador) |
+| `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga e devolve o código |
+| `POST /v1/leagues/join` | Entra numa liga pelo código |
+| `GET /v1/leagues/{id}` | Uma liga (só para quem é membro) |
+
+Erros em `application/problem+json`, com um `code` estável (ex.: `invalid_invite`, `email_taken`, `league_full`). A sessão fica no cookie `__Host-sid` (HttpOnly, Secure, SameSite=Lax).
+
+## Primeiro acesso (convite de administrador)
+
+O cadastro é só por convite. O primeiro convite sai pela linha de comando, dentro de `back-game/`:
+
+```
+cargo run --bin invite -- admin
+```
+
+O comando mostra o código do convite uma vez (no banco fica só o hash). Ele vale 7 dias e serve para um cadastro. Depois disso, o administrador cria os convites dos amigos pela API (`POST /v1/invites`).
 
 `Ctrl+C` encerra de forma graciosa: para de aceitar conexões, termina as que estão em andamento e fecha o pool do banco.
 
@@ -84,5 +105,6 @@ Dentro de `back-game/`, nesta ordem:
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo nextest run
+cargo sqlx prepare --check
 cargo build
 ```

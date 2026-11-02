@@ -1,4 +1,5 @@
 pub mod academy;
+pub mod account;
 pub mod attributes;
 pub mod calendar;
 pub mod career;
@@ -9,6 +10,7 @@ pub mod engine;
 pub mod fixtures;
 pub mod formation;
 pub mod injury;
+pub mod league;
 pub mod market;
 pub mod player;
 pub mod position;
