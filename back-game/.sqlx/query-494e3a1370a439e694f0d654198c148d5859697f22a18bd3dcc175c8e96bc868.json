@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO lineup_orders (club_id, seq, league_id, minute, score, off_id, on_id, tactic)\n        SELECT $2, o.seq::int2, $1, o.minute, o.score, o.off_id, o.on_id, o.tactic\n        FROM UNNEST($3::int2[], $4::text[], $5::uuid[], $6::uuid[], $7::text[])\n            WITH ORDINALITY AS o (minute, score, off_id, on_id, tactic, seq)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int2Array",
+        "TextArray",
+        "UuidArray",
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "494e3a1370a439e694f0d654198c148d5859697f22a18bd3dcc175c8e96bc868"
+}

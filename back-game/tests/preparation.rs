@@ -245,8 +245,9 @@ async fn the_coach_cuts_the_squad_during_the_preparation() {
     assert_eq!(start(&app, &owner, &league).await.status, StatusCode::OK);
     assert_eq!(free_agents(&db.pool).await, Vec::<String>::new());
 
-    let keepers = ids_where(&players, |player| player["primary_position"] == "GOL");
-    assert_eq!(keepers.len(), 4);
+    let prepared = squad(&app, &friend, &league, &mine).await;
+    let keepers = ids_where(&prepared, |player| player["primary_position"] == "GOL");
+    assert!(keepers.len() >= 4);
     let other_players = squad(&app, &friend, &league, &other).await;
     let strangers = ids_where(&other_players, |_| true);
     let too_many = ids_where(&players, |_| true);

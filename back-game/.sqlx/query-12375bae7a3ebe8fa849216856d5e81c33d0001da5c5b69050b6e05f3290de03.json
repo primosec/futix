@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT last.id AS \"id!\"\n        FROM (\n            (SELECT id, kickoff_at FROM matches\n             WHERE league_id = $1 AND home_club_id = $2 AND played_at IS NOT NULL\n             ORDER BY kickoff_at DESC LIMIT 1)\n            UNION ALL\n            (SELECT id, kickoff_at FROM matches\n             WHERE league_id = $1 AND away_club_id = $2 AND played_at IS NOT NULL\n             ORDER BY kickoff_at DESC LIMIT 1)\n        ) AS last\n        ORDER BY last.kickoff_at DESC\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "12375bae7a3ebe8fa849216856d5e81c33d0001da5c5b69050b6e05f3290de03"
+}

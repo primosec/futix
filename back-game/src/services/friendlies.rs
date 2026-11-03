@@ -209,10 +209,13 @@ async fn load_sides(
     let mut sides = Vec::with_capacity(clubs.len());
     for club in clubs {
         let plan = match club.coach_id {
-            Some(_) => lineups::find(&mut *connection, league_id, club.id)
-                .await?
-                .map(|row| convert::lineup_plan(&row))
-                .transpose()?,
+            Some(_) => {
+                let orders = lineups::orders(&mut *connection, league_id, &[club.id]).await?;
+                lineups::find(&mut *connection, league_id, club.id)
+                    .await?
+                    .map(|row| convert::lineup_plan(&row, &orders))
+                    .transpose()?
+            }
             None => None,
         };
         sides.push(Contender {

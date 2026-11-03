@@ -1237,6 +1237,73 @@
         ]
       }
     },
+    "/v1/leagues/{id}/clubs/{club_id}/last-match": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "operationId": "get_last_match",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "club_id",
+            "in": "path",
+            "description": "Club id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Study of a rival: the club's latest played match, with its lineup and tactic. Empty before the club plays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastMatchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/leagues/{id}/clubs/{club_id}/lineup": {
       "get": {
         "tags": [
@@ -1362,7 +1429,7 @@
         },
         "responses": {
           "200": {
-            "description": "The lineup is saved and used in the next matches; unavailable starters are replaced by the best fit of the position",
+            "description": "The lineup is saved and used in the next matches; unavailable starters are replaced by the best fit of the position. Up to 5 orders run at their minute when the score matches: a swap of a lineup player for a bench player (dropped when either is unavailable at kickoff) and a tactic change",
             "content": {
               "application/json": {
                 "schema": {
@@ -1412,7 +1479,7 @@
             }
           },
           "422": {
-            "description": "invalid_formation, invalid_tactic, invalid_lineup, invalid_fatigue_threshold, player_not_in_club, invalid_request",
+            "description": "invalid_formation, invalid_tactic, invalid_lineup, invalid_fatigue_threshold, invalid_orders, player_not_in_club, invalid_request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1953,6 +2020,73 @@
           },
           "422": {
             "description": "invalid_season, invalid_division, invalid_club",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/leagues/{id}/matches/{match_id}": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "operationId": "get_match",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "match_id",
+            "in": "path",
+            "description": "Match id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A match with, once played, its statistics and events. A side's lineup and its tactic changes are shown only to that club's coach or when this is the club's latest played match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3194,6 +3328,21 @@
         },
         "additionalProperties": false
       },
+      "LastMatchResponse": {
+        "type": "object",
+        "properties": {
+          "last_match": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchDetailResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "LeagueListResponse": {
         "type": "object",
         "required": [
@@ -3341,6 +3490,13 @@
             "format": "int32",
             "maximum": 80,
             "minimum": 30
+          },
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRequest"
+            },
+            "maxItems": 5
           }
         },
         "additionalProperties": false
@@ -3353,6 +3509,7 @@
           "starters",
           "bench",
           "fatigue_threshold",
+          "orders",
           "saved",
           "locked"
         ],
@@ -3381,6 +3538,12 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderResponse"
+            }
           },
           "saved": {
             "type": "boolean"
@@ -3591,6 +3754,156 @@
           }
         }
       },
+      "MatchDetailResponse": {
+        "type": "object",
+        "required": [
+          "match",
+          "events"
+        ],
+        "properties": {
+          "match": {
+            "$ref": "#/components/schemas/MatchResponse"
+          },
+          "stats": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchStatsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchEventResponse"
+            }
+          },
+          "home_lineup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlayedLineupResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "away_lineup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlayedLineupResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MatchEventKind": {
+        "type": "string",
+        "enum": [
+          "goal",
+          "injury",
+          "substitution",
+          "tactic_change"
+        ]
+      },
+      "MatchEventResponse": {
+        "type": "object",
+        "required": [
+          "minute",
+          "side",
+          "kind"
+        ],
+        "properties": {
+          "minute": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "side": {
+            "$ref": "#/components/schemas/MatchSide"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MatchEventKind"
+          },
+          "player": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchPlayerResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assist": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchPlayerResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replacement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchPlayerResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubstitutionReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tactic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Tactic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matches_out": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MatchPlayerResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "MatchResponse": {
         "type": "object",
         "required": [
@@ -3665,6 +3978,21 @@
           "home",
           "away"
         ]
+      },
+      "MatchStatsResponse": {
+        "type": "object",
+        "required": [
+          "home",
+          "away"
+        ],
+        "properties": {
+          "home": {
+            "$ref": "#/components/schemas/TeamStatsResponse"
+          },
+          "away": {
+            "$ref": "#/components/schemas/TeamStatsResponse"
+          }
+        }
       },
       "OfferListResponse": {
         "type": "object",
@@ -3775,6 +4103,97 @@
           "expired"
         ]
       },
+      "OrderRequest": {
+        "type": "object",
+        "required": [
+          "minute",
+          "score"
+        ],
+        "properties": {
+          "minute": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 89,
+            "minimum": 1
+          },
+          "score": {
+            "$ref": "#/components/schemas/ScoreCondition"
+          },
+          "off": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "tactic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Tactic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "OrderResponse": {
+        "type": "object",
+        "required": [
+          "minute",
+          "score"
+        ],
+        "properties": {
+          "minute": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "score": {
+            "$ref": "#/components/schemas/ScoreCondition"
+          },
+          "off": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "tactic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Tactic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PickedBy": {
+        "type": "string",
+        "enum": [
+          "coach",
+          "ai"
+        ]
+      },
       "PlayedFriendlyResponse": {
         "type": "object",
         "required": [
@@ -3798,6 +4217,44 @@
             "items": {
               "$ref": "#/components/schemas/FriendlyGoalResponse"
             }
+          }
+        }
+      },
+      "PlayedLineupResponse": {
+        "type": "object",
+        "required": [
+          "club_id",
+          "formation",
+          "tactic",
+          "starters",
+          "bench",
+          "picked_by"
+        ],
+        "properties": {
+          "club_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formation": {
+            "$ref": "#/components/schemas/Formation"
+          },
+          "tactic": {
+            "$ref": "#/components/schemas/Tactic"
+          },
+          "starters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchPlayerResponse"
+            }
+          },
+          "bench": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchPlayerResponse"
+            }
+          },
+          "picked_by": {
+            "$ref": "#/components/schemas/PickedBy"
           }
         }
       },
@@ -4106,6 +4563,15 @@
           }
         }
       },
+      "ScoreCondition": {
+        "type": "string",
+        "enum": [
+          "any",
+          "winning",
+          "drawing",
+          "losing"
+        ]
+      },
       "ScoreResponse": {
         "type": "object",
         "required": [
@@ -4298,6 +4764,14 @@
           }
         }
       },
+      "SubstitutionReason": {
+        "type": "string",
+        "enum": [
+          "injury",
+          "order",
+          "fatigue"
+        ]
+      },
       "Tactic": {
         "type": "string",
         "enum": [
@@ -4341,6 +4815,38 @@
           "strength": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "TeamStatsResponse": {
+        "type": "object",
+        "required": [
+          "goals",
+          "chances",
+          "shots_on_target",
+          "possession_percent"
+        ],
+        "properties": {
+          "goals": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "chances": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "shots_on_target": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "possession_percent": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0
           }
         }
       },

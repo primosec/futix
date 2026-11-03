@@ -29,6 +29,25 @@ pub enum ScoreCondition {
 }
 
 impl ScoreCondition {
+    pub const ALL: [Self; 4] = [Self::Any, Self::Winning, Self::Drawing, Self::Losing];
+
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Winning => "winning",
+            Self::Drawing => "drawing",
+            Self::Losing => "losing",
+        }
+    }
+
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|condition| condition.code() == code)
+    }
+
     #[must_use]
     pub const fn holds(self, own_goals: u8, rival_goals: u8) -> bool {
         match self {

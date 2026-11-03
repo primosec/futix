@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            e.minute, e.side, e.kind, e.player_id, p.name AS \"player_name?\",\n            e.other_player_id, o.name AS \"other_name?\", e.reason, e.tactic, e.matches_out\n        FROM match_events e\n        LEFT JOIN players p ON p.id = e.player_id\n        LEFT JOIN players o ON o.id = e.other_player_id\n        WHERE e.match_id = $1\n        ORDER BY e.seq\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "minute",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "match_events",
+            "name": "minute"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "side",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_events",
+            "name": "side"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_events",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "player_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "match_events",
+            "name": "player_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "player_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "other_player_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "match_events",
+            "name": "other_player_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "other_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_events",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "tactic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_events",
+            "name": "tactic"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "matches_out",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "match_events",
+            "name": "matches_out"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "fee29ba33228a487f6ef8774b2f5534e9206f572c388067ef1c0507b9e05a99c"
+}

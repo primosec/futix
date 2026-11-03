@@ -9,10 +9,10 @@ use uuid::Uuid;
 
 use super::{
     path_id,
-    types::{FormationCode, TacticCode},
+    types::{FormationCode, SideName, TacticCode},
 };
 use crate::{
-    domain::engine::{Side, TeamStats},
+    domain::engine::TeamStats,
     error::{AppError, Problem},
     http::session::{Authenticated, JsonBody},
     services::friendlies::{
@@ -25,23 +25,6 @@ use crate::{
 #[serde(deny_unknown_fields)]
 pub(super) struct FriendlyRequest {
     opponent_id: Uuid,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-#[schema(as = MatchSide)]
-pub(super) enum SideName {
-    Home,
-    Away,
-}
-
-impl From<Side> for SideName {
-    fn from(side: Side) -> Self {
-        match side {
-            Side::Home => Self::Home,
-            Side::Away => Self::Away,
-        }
-    }
 }
 
 #[derive(Serialize, ToSchema)]

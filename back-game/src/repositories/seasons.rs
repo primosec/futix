@@ -87,6 +87,11 @@ pub struct MatchResult {
     pub away_goals: i16,
     pub home_penalties: Option<i16>,
     pub away_penalties: Option<i16>,
+    pub home_chances: i16,
+    pub away_chances: i16,
+    pub home_shots_on_target: i16,
+    pub away_shots_on_target: i16,
+    pub home_possession: i16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -429,13 +434,22 @@ pub async fn record_results(
         results.iter().map(|result| result.home_penalties).collect();
     let away_penalties: Vec<Option<i16>> =
         results.iter().map(|result| result.away_penalties).collect();
+    let stat = |pick: fn(&MatchResult) -> i16| results.iter().map(pick).collect::<Vec<i16>>();
     let result = sqlx::query!(
         r#"
         UPDATE matches m
         SET home_goals = r.home_goals, away_goals = r.away_goals,
-            home_penalties = r.home_penalties, away_penalties = r.away_penalties, played_at = $1
-        FROM UNNEST($2::uuid[], $3::int2[], $4::int2[], $5::int2[], $6::int2[])
-            AS r (id, home_goals, away_goals, home_penalties, away_penalties)
+            home_penalties = r.home_penalties, away_penalties = r.away_penalties, played_at = $1,
+            home_chances = r.home_chances, away_chances = r.away_chances,
+            home_shots_on_target = r.home_shots, away_shots_on_target = r.away_shots,
+            home_possession = r.home_possession
+        FROM UNNEST(
+            $2::uuid[], $3::int2[], $4::int2[], $5::int2[], $6::int2[],
+            $7::int2[], $8::int2[], $9::int2[], $10::int2[], $11::int2[]
+        ) AS r (
+            id, home_goals, away_goals, home_penalties, away_penalties,
+            home_chances, away_chances, home_shots, away_shots, home_possession
+        )
         WHERE m.id = r.id AND m.played_at IS NULL
         "#,
         played_at,
@@ -444,6 +458,11 @@ pub async fn record_results(
         &away_goals,
         &home_penalties as &[Option<i16>],
         &away_penalties as &[Option<i16>],
+        &stat(|result| result.home_chances),
+        &stat(|result| result.away_chances),
+        &stat(|result| result.home_shots_on_target),
+        &stat(|result| result.away_shots_on_target),
+        &stat(|result| result.home_possession),
     )
     .execute(connection)
     .await?;

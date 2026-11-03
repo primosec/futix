@@ -15,9 +15,10 @@ use crate::{
         calendar,
         cup::{CUP_CLUBS, CUP_STAGES, Cup, CupError},
         economy::{self, CUP_CHAMPION_PRIZE, CUP_RUNNER_UP_PRIZE, Competition, Money, Venue},
-        engine::{MatchReport, Side},
+        engine::{MatchEvent, MatchReport, Side, SubstitutionReason},
         league::{LeagueError, LeagueStatus},
         matchday::{self, ABSENT_AFTER_DAYS, LineupPlan, MatchdayError, Pairing, PlayedMatch},
+        player::PlayerId,
         roster::{Roster, RosterPlayer},
         schedule,
         setup::LEAGUE_ROUNDS,
@@ -27,6 +28,9 @@ use crate::{
         leagues,
         ledger::{self, EXPENSES, NewEntry, SPONSORSHIP, TICKETS},
         lineups::{self, PlayedLineup},
+        reports::{
+            self, BY_FATIGUE, BY_INJURY, BY_ORDER, GOAL, INJURY, NewEvent, SUBSTITUTION, TACTIC,
+        },
         seasons::{
             self, CUP, CupMatch, DayMatch, FinalStanding, LEAGUE, MatchResult, SeasonClubRow,
         },
@@ -198,6 +202,12 @@ async fn play_next_day(
         .map(|(game, played)| result(game.id, &played.report))
         .collect();
     seasons::record_results(&mut transaction, now, &results).await?;
+    let events: Vec<NewEvent> = matches
+        .iter()
+        .zip(&played)
+        .flat_map(|(game, played)| report_events(game.id, &played.report))
+        .collect();
+    reports::record_events(&mut transaction, league_id, &events).await?;
     lineups::record_played(
         &mut transaction,
         league_id,
@@ -246,7 +256,10 @@ async fn coach_plans(
     kickoff: DateTime<Utc>,
 ) -> Result<Vec<Option<LineupPlan>>, SchedulerError> {
     let mut plans: Vec<Option<LineupPlan>> = vec![None; index.len()];
-    for row in lineups::of_coaches(&mut *connection, league_id).await? {
+    let saved = lineups::of_coaches(&mut *connection, league_id).await?;
+    let club_ids: Vec<Uuid> = saved.iter().map(|row| row.lineup.club_id).collect();
+    let orders = lineups::orders(&mut *connection, league_id, &club_ids).await?;
+    for row in saved {
         let present = row
             .coach_seen_at
             .is_some_and(|seen| kickoff - seen <= Duration::days(ABSENT_AFTER_DAYS));
@@ -254,7 +267,7 @@ async fn coach_plans(
             .get(&row.lineup.club_id)
             .and_then(|at| plans.get_mut(*at));
         if let (true, Some(slot)) = (present, slot) {
-            *slot = Some(convert::lineup_plan(&row.lineup)?);
+            *slot = Some(convert::lineup_plan(&row.lineup, &orders)?);
         }
     }
     Ok(plans)
@@ -438,6 +451,86 @@ fn result(id: Uuid, report: &MatchReport) -> MatchResult {
             .shootout
             .as_ref()
             .map(|shootout| i16::from(shootout.away)),
+        home_chances: i16::from(report.home.chances),
+        away_chances: i16::from(report.away.chances),
+        home_shots_on_target: i16::from(report.home.shots_on_target),
+        away_shots_on_target: i16::from(report.away.shots_on_target),
+        home_possession: i16::from(report.home.possession_percent),
+    }
+}
+
+fn report_events(match_id: Uuid, report: &MatchReport) -> Vec<NewEvent> {
+    report
+        .events
+        .iter()
+        .zip(1_i16..)
+        .map(|(event, seq)| {
+            let blank = |minute: u8, side: Side, kind: &'static str| NewEvent {
+                match_id,
+                seq,
+                minute: i16::from(minute),
+                side: side_code(side),
+                kind,
+                player_id: None,
+                other_player_id: None,
+                reason: None,
+                tactic: None,
+                matches_out: None,
+            };
+            match event {
+                MatchEvent::Goal {
+                    minute,
+                    side,
+                    scorer,
+                    assist,
+                } => NewEvent {
+                    player_id: Some(scorer.as_uuid()),
+                    other_player_id: assist.map(PlayerId::as_uuid),
+                    ..blank(*minute, *side, GOAL)
+                },
+                MatchEvent::Injury {
+                    minute,
+                    side,
+                    player,
+                    matches_out,
+                } => NewEvent {
+                    player_id: Some(player.as_uuid()),
+                    matches_out: Some(i16::from(*matches_out)),
+                    ..blank(*minute, *side, INJURY)
+                },
+                MatchEvent::Substitution {
+                    minute,
+                    side,
+                    off,
+                    on,
+                    reason,
+                } => NewEvent {
+                    player_id: Some(off.as_uuid()),
+                    other_player_id: Some(on.as_uuid()),
+                    reason: Some(match reason {
+                        SubstitutionReason::Injury => BY_INJURY,
+                        SubstitutionReason::Order => BY_ORDER,
+                        SubstitutionReason::Fatigue => BY_FATIGUE,
+                    }),
+                    ..blank(*minute, *side, SUBSTITUTION)
+                },
+                MatchEvent::TacticChange {
+                    minute,
+                    side,
+                    tactic,
+                } => NewEvent {
+                    tactic: Some(tactic.code()),
+                    ..blank(*minute, *side, TACTIC)
+                },
+            }
+        })
+        .collect()
+}
+
+const fn side_code(side: Side) -> &'static str {
+    match side {
+        Side::Home => HOME,
+        Side::Away => AWAY,
     }
 }
 

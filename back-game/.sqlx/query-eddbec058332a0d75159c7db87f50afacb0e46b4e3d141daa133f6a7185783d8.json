@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO match_events (\n            match_id, seq, league_id, minute, side, kind, player_id, other_player_id,\n            reason, tactic, matches_out\n        )\n        SELECT match_id, seq, $1, minute, side, kind, player_id, other_player_id,\n               reason, tactic, matches_out\n        FROM UNNEST(\n            $2::uuid[], $3::int2[], $4::int2[], $5::text[], $6::text[], $7::uuid[], $8::uuid[],\n            $9::text[], $10::text[], $11::int2[]\n        ) AS e (\n            match_id, seq, minute, side, kind, player_id, other_player_id,\n            reason, tactic, matches_out\n        )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int2Array",
+        "Int2Array",
+        "TextArray",
+        "TextArray",
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eddbec058332a0d75159c7db87f50afacb0e46b4e3d141daa133f6a7185783d8"
+}

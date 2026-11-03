@@ -178,3 +178,83 @@ pub async fn clear(
     .await
     .map(|_| ())
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderRow {
+    pub club_id: Uuid,
+    pub minute: i16,
+    pub score: String,
+    pub off_id: Option<Uuid>,
+    pub on_id: Option<Uuid>,
+    pub tactic: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewOrder {
+    pub minute: i16,
+    pub score: &'static str,
+    pub off_id: Option<Uuid>,
+    pub on_id: Option<Uuid>,
+    pub tactic: Option<&'static str>,
+}
+
+pub async fn orders(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    club_ids: &[Uuid],
+) -> Result<Vec<OrderRow>, sqlx::Error> {
+    sqlx::query_as!(
+        OrderRow,
+        r#"
+        SELECT club_id, minute, score, off_id, on_id, tactic
+        FROM lineup_orders
+        WHERE league_id = $1 AND club_id = ANY($2)
+        ORDER BY club_id, seq
+        "#,
+        league_id,
+        club_ids,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+pub async fn replace_orders(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    club_id: Uuid,
+    orders: &[NewOrder],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM lineup_orders WHERE league_id = $1 AND club_id = $2",
+        league_id,
+        club_id,
+    )
+    .execute(&mut *connection)
+    .await?;
+    if orders.is_empty() {
+        return Ok(());
+    }
+    let minutes: Vec<i16> = orders.iter().map(|order| order.minute).collect();
+    let scores: Vec<&str> = orders.iter().map(|order| order.score).collect();
+    let offs: Vec<Option<Uuid>> = orders.iter().map(|order| order.off_id).collect();
+    let ons: Vec<Option<Uuid>> = orders.iter().map(|order| order.on_id).collect();
+    let tactics: Vec<Option<&str>> = orders.iter().map(|order| order.tactic).collect();
+    sqlx::query!(
+        r#"
+        INSERT INTO lineup_orders (club_id, seq, league_id, minute, score, off_id, on_id, tactic)
+        SELECT $2, o.seq::int2, $1, o.minute, o.score, o.off_id, o.on_id, o.tactic
+        FROM UNNEST($3::int2[], $4::text[], $5::uuid[], $6::uuid[], $7::text[])
+            WITH ORDINALITY AS o (minute, score, off_id, on_id, tactic, seq)
+        "#,
+        league_id,
+        club_id,
+        &minutes,
+        &scores as &[&str],
+        &offs as &[Option<Uuid>],
+        &ons as &[Option<Uuid>],
+        &tactics as &[Option<&str>],
+    )
+    .execute(connection)
+    .await
+    .map(|_| ())
+}

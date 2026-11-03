@@ -5,13 +5,36 @@ use crate::{
     domain::{
         account::Role,
         economy::Competition,
+        engine::Side,
         formation::Formation,
         league::{ClubMode, LeagueStatus},
         position::Position,
         tactic::Tactic,
+        team::ScoreCondition,
     },
     services::finances::EntryKind,
 };
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = ScoreCondition)]
+pub(super) enum ScoreConditionCode {
+    Any,
+    Winning,
+    Drawing,
+    Losing,
+}
+
+impl From<ScoreCondition> for ScoreConditionCode {
+    fn from(condition: ScoreCondition) -> Self {
+        match condition {
+            ScoreCondition::Any => Self::Any,
+            ScoreCondition::Winning => Self::Winning,
+            ScoreCondition::Drawing => Self::Drawing,
+            ScoreCondition::Losing => Self::Losing,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -180,6 +203,23 @@ impl From<Tactic> for TacticCode {
             Tactic::PosseDeBola => Self::PosseDeBola,
             Tactic::PressaoAlta => Self::PressaoAlta,
             Tactic::AtaqueTotal => Self::AtaqueTotal,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = MatchSide)]
+pub(super) enum SideName {
+    Home,
+    Away,
+}
+
+impl From<Side> for SideName {
+    fn from(side: Side) -> Self {
+        match side {
+            Side::Home => Self::Home,
+            Side::Away => Self::Away,
         }
     }
 }

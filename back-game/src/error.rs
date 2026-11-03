@@ -168,6 +168,7 @@ impl From<LeaguesError> for AppError {
             LeaguesError::Plan(PlanError::InvalidFatigueThreshold) => {
                 Self::Unprocessable("invalid_fatigue_threshold")
             }
+            LeaguesError::Plan(PlanError::InvalidOrders) => Self::Unprocessable("invalid_orders"),
             LeaguesError::Release(ReleaseError::BelowMinimum) => Self::Conflict("squad_too_small"),
             LeaguesError::Release(ReleaseError::LastAtPosition(_)) => {
                 Self::Conflict("last_at_position")

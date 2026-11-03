@@ -7,12 +7,17 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{path_id, types::CompetitionName};
+use super::{
+    path_id,
+    types::{CompetitionName, FormationCode, SideName, TacticCode},
+};
 use crate::{
+    domain::engine::{SubstitutionReason, TeamStats},
     error::{AppError, Problem},
     http::session::{Authenticated, QueryParams},
     services::{
         clubs::Division,
+        reports::{self, EventKind, MatchDetail, MatchEventView, PlayedLineup, PlayerRef},
         seasons::{self, Match, MatchClub, Schedule, Season, Standings},
     },
     state::AppState,
@@ -273,4 +278,235 @@ pub(super) async fn list(
     )
     .await?;
     Ok(Json(schedule.into()))
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct TeamStatsResponse {
+    goals: u8,
+    chances: u8,
+    shots_on_target: u8,
+    #[schema(maximum = 100)]
+    possession_percent: u8,
+}
+
+impl From<TeamStats> for TeamStatsResponse {
+    fn from(stats: TeamStats) -> Self {
+        Self {
+            goals: stats.goals,
+            chances: stats.chances,
+            shots_on_target: stats.shots_on_target,
+            possession_percent: stats.possession_percent,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct MatchStatsResponse {
+    home: TeamStatsResponse,
+    away: TeamStatsResponse,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct MatchPlayerResponse {
+    id: Uuid,
+    name: String,
+}
+
+impl From<PlayerRef> for MatchPlayerResponse {
+    fn from(player: PlayerRef) -> Self {
+        Self {
+            id: player.id,
+            name: player.name,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = MatchEventKind)]
+pub(super) enum EventKindName {
+    Goal,
+    Injury,
+    Substitution,
+    TacticChange,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = SubstitutionReason)]
+pub(super) enum ReasonName {
+    Injury,
+    Order,
+    Fatigue,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct MatchEventResponse {
+    minute: i16,
+    side: SideName,
+    kind: EventKindName,
+    player: Option<MatchPlayerResponse>,
+    assist: Option<MatchPlayerResponse>,
+    replacement: Option<MatchPlayerResponse>,
+    reason: Option<ReasonName>,
+    tactic: Option<TacticCode>,
+    matches_out: Option<i16>,
+}
+
+impl From<MatchEventView> for MatchEventResponse {
+    fn from(event: MatchEventView) -> Self {
+        let other = event.other.map(MatchPlayerResponse::from);
+        let (kind, assist, replacement) = match event.kind {
+            EventKind::Goal => (EventKindName::Goal, other, None),
+            EventKind::Injury => (EventKindName::Injury, None, None),
+            EventKind::Substitution => (EventKindName::Substitution, None, other),
+            EventKind::TacticChange => (EventKindName::TacticChange, None, None),
+        };
+        Self {
+            minute: event.minute,
+            side: event.side.into(),
+            kind,
+            player: event.player.map(MatchPlayerResponse::from),
+            assist,
+            replacement,
+            reason: event.reason.map(|reason| match reason {
+                SubstitutionReason::Injury => ReasonName::Injury,
+                SubstitutionReason::Order => ReasonName::Order,
+                SubstitutionReason::Fatigue => ReasonName::Fatigue,
+            }),
+            tactic: event.tactic.map(TacticCode::from),
+            matches_out: event.matches_out,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = PickedBy)]
+pub(super) enum PickedByName {
+    Coach,
+    Ai,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct PlayedLineupResponse {
+    club_id: Uuid,
+    formation: FormationCode,
+    tactic: TacticCode,
+    starters: Vec<MatchPlayerResponse>,
+    bench: Vec<MatchPlayerResponse>,
+    picked_by: PickedByName,
+}
+
+impl From<PlayedLineup> for PlayedLineupResponse {
+    fn from(lineup: PlayedLineup) -> Self {
+        Self {
+            club_id: lineup.club_id,
+            formation: lineup.formation.into(),
+            tactic: lineup.tactic.into(),
+            starters: lineup
+                .starters
+                .into_iter()
+                .map(MatchPlayerResponse::from)
+                .collect(),
+            bench: lineup
+                .bench
+                .into_iter()
+                .map(MatchPlayerResponse::from)
+                .collect(),
+            picked_by: if lineup.by_coach {
+                PickedByName::Coach
+            } else {
+                PickedByName::Ai
+            },
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct MatchDetailResponse {
+    #[serde(rename = "match")]
+    game: MatchResponse,
+    stats: Option<MatchStatsResponse>,
+    events: Vec<MatchEventResponse>,
+    home_lineup: Option<PlayedLineupResponse>,
+    away_lineup: Option<PlayedLineupResponse>,
+}
+
+impl From<MatchDetail> for MatchDetailResponse {
+    fn from(detail: MatchDetail) -> Self {
+        Self {
+            game: detail.game.into(),
+            stats: detail.stats.map(|(home, away)| MatchStatsResponse {
+                home: home.into(),
+                away: away.into(),
+            }),
+            events: detail
+                .events
+                .into_iter()
+                .map(MatchEventResponse::from)
+                .collect(),
+            home_lineup: detail.home_lineup.map(PlayedLineupResponse::from),
+            away_lineup: detail.away_lineup.map(PlayedLineupResponse::from),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct LastMatchResponse {
+    last_match: Option<MatchDetailResponse>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/leagues/{id}/matches/{match_id}",
+    operation_id = "get_match",
+    tag = "matches",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "League id"),
+        ("match_id" = Uuid, Path, description = "Match id"),
+    ),
+    responses(
+        (status = OK, description = "A match with, once played, its statistics and events. A side's lineup and its tactic changes are shown only to that club's coach or when this is the club's latest played match", body = MatchDetailResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn show(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+    Path((league_id, match_id)): Path<(String, String)>,
+) -> Result<Json<MatchDetailResponse>, AppError> {
+    let detail =
+        reports::detail(&state.db, &user, path_id(&league_id)?, path_id(&match_id)?).await?;
+    Ok(Json(detail.into()))
+}
+
+#[utoipa::path(
+    get,
+    path = "/leagues/{id}/clubs/{club_id}/last-match",
+    operation_id = "get_last_match",
+    tag = "matches",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "League id"),
+        ("club_id" = Uuid, Path, description = "Club id"),
+    ),
+    responses(
+        (status = OK, description = "Study of a rival: the club's latest played match, with its lineup and tactic. Empty before the club plays", body = LastMatchResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn last(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+    Path((league_id, club_id)): Path<(String, String)>,
+) -> Result<Json<LastMatchResponse>, AppError> {
+    let detail =
+        reports::last_match(&state.db, &user, path_id(&league_id)?, path_id(&club_id)?).await?;
+    Ok(Json(LastMatchResponse {
+        last_match: detail.map(MatchDetailResponse::from),
+    }))
 }

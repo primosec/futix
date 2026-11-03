@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT side, club_id, formation, tactic, starters, bench, picked_by\n        FROM match_lineups\n        WHERE match_id = $1\n        ORDER BY side DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "side",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_lineups",
+            "name": "side"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "match_lineups",
+            "name": "club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "formation",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_lineups",
+            "name": "formation"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tactic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_lineups",
+            "name": "tactic"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "starters",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "match_lineups",
+            "name": "starters"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "bench",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "match_lineups",
+            "name": "bench"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "picked_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_lineups",
+            "name": "picked_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b7bed06f1d268e616e36e3903c6fd079594649ad117bb3cdf277533dc3059f41"
+}

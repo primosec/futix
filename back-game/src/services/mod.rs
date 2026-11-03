@@ -11,6 +11,7 @@ pub mod matchdays;
 pub mod offers;
 pub mod players;
 pub mod preparation;
+pub mod reports;
 pub mod seasons;
 pub mod squads;
 pub mod throttle;

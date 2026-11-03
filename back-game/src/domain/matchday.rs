@@ -10,8 +10,8 @@ use super::{
     roster::{LineupError, Roster},
     tactic::Tactic,
     team::{
-        DEFAULT_FATIGUE_THRESHOLD, MAX_BENCH, MAX_FATIGUE_THRESHOLD, MIN_FATIGUE_THRESHOLD,
-        SquadPlayer, TeamSheet,
+        DEFAULT_FATIGUE_THRESHOLD, LAST_ORDER_MINUTE, MAX_BENCH, MAX_FATIGUE_THRESHOLD, MAX_ORDERS,
+        MIN_FATIGUE_THRESHOLD, ScoreCondition, SquadPlayer, SubstitutionOrder, Swap, TeamSheet,
     },
 };
 
@@ -33,6 +33,7 @@ pub struct LineupPlan {
     pub starters: Vec<PlayerId>,
     pub bench: Vec<PlayerId>,
     pub fatigue_threshold: u8,
+    pub orders: Vec<SubstitutionOrder>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -47,6 +48,10 @@ pub enum PlanError {
         "the fatigue threshold must be between {MIN_FATIGUE_THRESHOLD} and {MAX_FATIGUE_THRESHOLD}"
     )]
     InvalidFatigueThreshold,
+    #[error(
+        "up to {MAX_ORDERS} orders, each between minute 1 and {LAST_ORDER_MINUTE}, swapping a player of the lineup for one on the bench or changing the tactic"
+    )]
+    InvalidOrders,
 }
 
 impl LineupPlan {
@@ -78,7 +83,25 @@ impl LineupPlan {
             starters,
             bench,
             fatigue_threshold,
+            orders: Vec::new(),
         })
+    }
+
+    pub fn with_orders(mut self, orders: Vec<SubstitutionOrder>) -> Result<Self, PlanError> {
+        let valid = |order: &SubstitutionOrder| {
+            (1..=LAST_ORDER_MINUTE).contains(&order.minute)
+                && (order.swap.is_some() || order.tactic.is_some())
+                && order.swap.is_none_or(|swap| {
+                    swap.off != swap.on
+                        && (self.starters.contains(&swap.off) || self.bench.contains(&swap.off))
+                        && self.bench.contains(&swap.on)
+                })
+        };
+        if orders.len() > MAX_ORDERS || !orders.iter().all(valid) {
+            return Err(PlanError::InvalidOrders);
+        }
+        self.orders = orders;
+        Ok(self)
     }
 
     #[must_use]
@@ -86,6 +109,30 @@ impl LineupPlan {
         let sheet = lineup(roster, AI_FORMATION, Tactic::Equilibrado).ok()?;
         Some(Self::from(&sheet))
     }
+}
+
+pub fn parse_order(
+    minute: u8,
+    score: &str,
+    off: Option<PlayerId>,
+    on: Option<PlayerId>,
+    tactic: Option<&str>,
+) -> Result<SubstitutionOrder, PlanError> {
+    let when = ScoreCondition::from_code(score).ok_or(PlanError::InvalidOrders)?;
+    let swap = match (off, on) {
+        (Some(off), Some(on)) => Some(Swap { off, on }),
+        (None, None) => None,
+        _ => return Err(PlanError::InvalidOrders),
+    };
+    let tactic = tactic
+        .map(|code| Tactic::from_code(code).ok_or(PlanError::InvalidOrders))
+        .transpose()?;
+    Ok(SubstitutionOrder {
+        minute,
+        when,
+        swap,
+        tactic,
+    })
 }
 
 impl From<&TeamSheet> for LineupPlan {
@@ -96,6 +143,7 @@ impl From<&TeamSheet> for LineupPlan {
             starters: sheet.starters().iter().map(|player| player.id).collect(),
             bench: sheet.bench().iter().map(|player| player.id).collect(),
             fatigue_threshold: sheet.fatigue_threshold(),
+            orders: sheet.orders().to_vec(),
         }
     }
 }
@@ -182,10 +230,30 @@ pub fn coach_lineup(roster: &Roster, plan: &LineupPlan) -> Result<TeamSheet, Lin
     let starters: [SquadPlayer; STARTERS] = chosen
         .try_into()
         .map_err(|picked: Vec<SquadPlayer>| LineupError::NotEnoughPlayers(picked.len()))?;
+    let orders = playable_orders(&plan.orders, &starters, &bench);
     Ok(
         TeamSheet::new(plan.formation, plan.tactic, starters, bench)?
-            .with_fatigue_threshold(plan.fatigue_threshold)?,
+            .with_fatigue_threshold(plan.fatigue_threshold)?
+            .with_orders(orders)?,
     )
+}
+
+fn playable_orders(
+    orders: &[SubstitutionOrder],
+    starters: &[SquadPlayer],
+    bench: &[SquadPlayer],
+) -> Vec<SubstitutionOrder> {
+    let in_sheet = |id: PlayerId| starters.iter().chain(bench).any(|player| player.id == id);
+    orders
+        .iter()
+        .map(|order| SubstitutionOrder {
+            swap: order.swap.filter(|swap| {
+                in_sheet(swap.off) && bench.iter().any(|player| player.id == swap.on)
+            }),
+            ..*order
+        })
+        .filter(|order| order.swap.is_some() || order.tactic.is_some())
+        .collect()
 }
 
 fn picked(chosen: &[SquadPlayer], id: PlayerId) -> bool {
@@ -289,11 +357,12 @@ mod tests {
 
     use super::{
         AI_FORMATION, LineupPlan, MatchdayError, Pairing, PlanError, coach_lineup, lineup,
-        play_day, play_friendly,
+        parse_order, play_day, play_friendly,
     };
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
+        engine::{MatchEvent, Side, SubstitutionReason},
         formation::Formation,
         player::{Player, PlayerId, Positions},
         position::Position,
@@ -301,8 +370,28 @@ mod tests {
         rating::Rating,
         roster::{Roster, RosterPlayer},
         tactic::Tactic,
-        team::SquadPlayer,
+        team::{ScoreCondition, SquadPlayer, SubstitutionOrder, Swap},
     };
+
+    fn order(
+        minute: u8,
+        swap: Option<(PlayerId, PlayerId)>,
+        tactic: Option<Tactic>,
+    ) -> SubstitutionOrder {
+        SubstitutionOrder {
+            minute,
+            when: ScoreCondition::Any,
+            swap: swap.map(|(off, on)| Swap { off, on }),
+            tactic,
+        }
+    }
+
+    fn striker_and_reserve(plan: &LineupPlan) -> (PlayerId, PlayerId) {
+        (
+            *plan.starters.last().expect("a striker"),
+            *plan.bench.last().expect("a reserve"),
+        )
+    }
 
     fn id(value: u128) -> PlayerId {
         PlayerId::new(Uuid::from_u128(value))
@@ -363,6 +452,101 @@ mod tests {
 
     fn ids(sheet_ids: impl Iterator<Item = PlayerId>) -> Vec<PlayerId> {
         sheet_ids.collect()
+    }
+
+    #[test]
+    fn orders_swap_a_lineup_player_for_a_bench_player_or_change_the_tactic() {
+        let plan = LineupPlan::suggested(&squad(0, 72)).expect("a plan");
+        let (striker, reserve) = striker_and_reserve(&plan);
+        let good = vec![
+            order(60, Some((striker, reserve)), Some(Tactic::AtaqueTotal)),
+            order(75, None, Some(Tactic::Retranca)),
+        ];
+        assert_eq!(
+            plan.clone()
+                .with_orders(good.clone())
+                .map(|plan| plan.orders),
+            Ok(good)
+        );
+        for bad in [
+            vec![order(60, None, None)],
+            vec![order(0, None, Some(Tactic::Retranca))],
+            vec![order(90, None, Some(Tactic::Retranca))],
+            vec![order(60, Some((striker, striker)), None)],
+            vec![order(60, Some((reserve, striker)), None)],
+            vec![order(60, Some((id(999), reserve)), None)],
+            vec![order(60, None, Some(Tactic::Retranca)); 6],
+        ] {
+            assert_eq!(plan.clone().with_orders(bad), Err(PlanError::InvalidOrders));
+        }
+        assert_eq!(
+            parse_order(60, "losing", Some(striker), None, None),
+            Err(PlanError::InvalidOrders)
+        );
+        assert_eq!(
+            parse_order(60, "sometimes", None, None, Some("retranca")),
+            Err(PlanError::InvalidOrders)
+        );
+        assert_eq!(
+            parse_order(60, "losing", None, None, Some("retranca")).map(|order| order.when),
+            Ok(ScoreCondition::Losing)
+        );
+    }
+
+    #[test]
+    fn a_swap_with_an_unavailable_player_is_dropped_and_its_tactic_still_counts() {
+        let roster = squad(0, 72);
+        let plan = LineupPlan::suggested(&roster).expect("a plan");
+        let (striker, reserve) = striker_and_reserve(&plan);
+        let plan = plan
+            .with_orders(vec![order(
+                60,
+                Some((striker, reserve)),
+                Some(Tactic::AtaqueTotal),
+            )])
+            .expect("valid orders");
+        let mut players = roster.players().to_vec();
+        players
+            .iter_mut()
+            .find(|player| player.squad.id == striker)
+            .expect("the striker")
+            .injured_for = 2;
+        let sheet = coach_lineup(&Roster::new(players), &plan).expect("a sheet");
+        assert_eq!(sheet.orders(), [order(60, None, Some(Tactic::AtaqueTotal))]);
+    }
+
+    #[test]
+    fn a_saved_order_changes_the_tactic_and_swaps_at_its_minute() {
+        let mut rosters = vec![squad(0, 72), squad(100, 72)];
+        let plan = LineupPlan::suggested(&rosters[0]).expect("a plan");
+        let (striker, reserve) = striker_and_reserve(&plan);
+        let plan = plan
+            .with_orders(vec![order(
+                60,
+                Some((striker, reserve)),
+                Some(Tactic::AtaqueTotal),
+            )])
+            .expect("valid orders");
+        let played = play_day(
+            &mut rosters,
+            &[Some(plan), None],
+            &[league_game(0, 1)],
+            &mut ChaCha8Rng::seed_from_u64(7),
+        )
+        .expect("a matchday");
+        let events = &played.first().expect("a match").report.events;
+        assert!(events.contains(&MatchEvent::TacticChange {
+            minute: 60,
+            side: Side::Home,
+            tactic: Tactic::AtaqueTotal,
+        }));
+        assert!(events.contains(&MatchEvent::Substitution {
+            minute: 60,
+            side: Side::Home,
+            off: striker,
+            on: reserve,
+            reason: SubstitutionReason::Order,
+        }));
     }
 
     #[test]

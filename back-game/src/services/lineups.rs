@@ -11,12 +11,13 @@ use crate::{
     domain::{
         calendar::{LINEUP_LOCK_HOUR, MATCH_HOUR},
         league::LeagueStatus,
-        matchday::LineupPlan,
+        matchday::{self, LineupPlan},
         player::PlayerId,
         roster::Roster,
+        tactic::Tactic,
     },
     repositories::{
-        lineups::{self, LineupRow},
+        lineups::{self, LineupRow, NewOrder},
         seasons, world,
     },
 };
@@ -35,6 +36,16 @@ pub struct LineupInput {
     pub starters: Vec<Uuid>,
     pub bench: Vec<Uuid>,
     pub fatigue_threshold: Option<u8>,
+    pub orders: Vec<OrderInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderInput {
+    pub minute: u8,
+    pub score: String,
+    pub off: Option<Uuid>,
+    pub on: Option<Uuid>,
+    pub tactic: Option<String>,
 }
 
 pub async fn get(
@@ -55,8 +66,9 @@ pub async fn get(
     let locked = is_locked(&mut connection, league_id, club_id, now).await?;
     drop(connection);
     if let Some(row) = lineups::find(pool, league_id, club_id).await? {
+        let orders = lineups::orders(pool, league_id, &[club_id]).await?;
         return Ok(Lineup {
-            plan: convert::lineup_plan(&row)?,
+            plan: convert::lineup_plan(&row, &orders)?,
             saved: true,
             locked,
         });
@@ -84,13 +96,27 @@ pub async fn save(
     now: DateTime<Utc>,
 ) -> Result<Lineup, LeaguesError> {
     let league = leagues::find(pool, coach, league_id).await?;
+    let orders = input
+        .orders
+        .iter()
+        .map(|order| {
+            matchday::parse_order(
+                order.minute,
+                &order.score,
+                order.off.map(PlayerId::new),
+                order.on.map(PlayerId::new),
+                order.tactic.as_deref(),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let plan = LineupPlan::parse(
         &input.formation,
         &input.tactic,
         input.starters.iter().copied().map(PlayerId::new).collect(),
         input.bench.iter().copied().map(PlayerId::new).collect(),
         input.fatigue_threshold,
-    )?;
+    )?
+    .with_orders(orders)?;
 
     let mut transaction = pool.begin().await?;
     let club = world::lock_club(&mut transaction, league_id, club_id)
@@ -131,6 +157,18 @@ pub async fn save(
         },
     )
     .await?;
+    let stored: Vec<NewOrder> = plan
+        .orders
+        .iter()
+        .map(|order| NewOrder {
+            minute: i16::from(order.minute),
+            score: order.when.code(),
+            off_id: order.swap.map(|swap| swap.off.as_uuid()),
+            on_id: order.swap.map(|swap| swap.on.as_uuid()),
+            tactic: order.tactic.map(Tactic::code),
+        })
+        .collect();
+    lineups::replace_orders(&mut transaction, league_id, club_id, &stored).await?;
     transaction.commit().await?;
     tracing::info!(%league_id, %club_id, "lineup saved");
     Ok(Lineup {

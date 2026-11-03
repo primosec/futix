@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            home_chances AS \"home_chances!\", away_chances AS \"away_chances!\",\n            home_shots_on_target AS \"home_shots_on_target!\",\n            away_shots_on_target AS \"away_shots_on_target!\",\n            home_possession AS \"home_possession!\"\n        FROM matches\n        WHERE id = $1 AND home_chances IS NOT NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "home_chances!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_chances"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "away_chances!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_chances"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "home_shots_on_target!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_shots_on_target"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "away_shots_on_target!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "away_shots_on_target"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "home_possession!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "matches",
+            "name": "home_possession"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0e0e366a4109fee11a628fb6a01922b71e25eb6db5b6eb5295c9294b2b4797b1"
+}

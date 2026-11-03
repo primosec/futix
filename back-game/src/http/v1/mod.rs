@@ -37,6 +37,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(matches::list))
         .routes(routes!(matches::standings))
+        .routes(routes!(matches::show))
+        .routes(routes!(matches::last))
         .routes(routes!(titles::list))
         .routes(routes!(clubs::list, clubs::add))
         .routes(routes!(clubs::show, clubs::replace))

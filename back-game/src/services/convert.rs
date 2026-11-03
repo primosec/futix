@@ -4,7 +4,7 @@ use crate::{
     domain::{
         attributes::Attributes,
         condition::Condition,
-        matchday::{LineupPlan, PlanError},
+        matchday::{self, LineupPlan, PlanError},
         player::{Player, PlayerError, PlayerId, Positions},
         position::Position,
         progression::Progress,
@@ -14,7 +14,7 @@ use crate::{
     },
     repositories::{
         Ratings,
-        lineups::LineupRow,
+        lineups::{LineupRow, OrderRow},
         world::{PlayerRow, PlayerUpdate},
     },
 };
@@ -31,6 +31,8 @@ pub enum DataError {
     UnknownEntryKind(String),
     #[error("club {0} has no final standing")]
     MissingStanding(Uuid),
+    #[error("unknown stored match event value {0:?}")]
+    UnknownEvent(String),
     #[error(transparent)]
     Player(#[from] PlayerError),
     #[error(transparent)]
@@ -94,15 +96,29 @@ pub fn roster_player(row: &PlayerRow) -> Result<RosterPlayer, DataError> {
     })
 }
 
-pub fn lineup_plan(row: &LineupRow) -> Result<LineupPlan, DataError> {
+pub fn lineup_plan(row: &LineupRow, orders: &[OrderRow]) -> Result<LineupPlan, DataError> {
     let ids = |players: &[Uuid]| players.iter().copied().map(PlayerId::new).collect();
+    let orders = orders
+        .iter()
+        .filter(|order| order.club_id == row.club_id)
+        .map(|order| {
+            Ok(matchday::parse_order(
+                small(order.minute)?,
+                &order.score,
+                order.off_id.map(PlayerId::new),
+                order.on_id.map(PlayerId::new),
+                order.tactic.as_deref(),
+            )?)
+        })
+        .collect::<Result<Vec<_>, DataError>>()?;
     Ok(LineupPlan::parse(
         &row.formation,
         &row.tactic,
         ids(&row.starters),
         ids(&row.bench),
         Some(small(row.fatigue_threshold)?),
-    )?)
+    )?
+    .with_orders(orders)?)
 }
 
 #[must_use]
