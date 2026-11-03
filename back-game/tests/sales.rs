@@ -519,20 +519,20 @@ async fn rejected_cancelled_and_expired_offers_free_the_money() {
 async fn the_ai_answers_at_once_from_the_national_curve() {
     let market = market().await;
     let ai_club = club_id(&market.app, &market.id, &market.buyer.session, AI_CLUB).await;
-    let player = market.player(&ai_club, "Reserva A 03 5").await;
+    let player = market.player(&ai_club, "Reserva A 03 6").await;
 
-    let low = market.offer(&market.buyer, &player, 120_000).await;
+    let low = market.offer(&market.buyer, &player, 150_000).await;
     assert_eq!(low.status, StatusCode::OK, "{}", low.body);
     assert_eq!(low.body["status"], "rejected");
     assert_eq!(market.finances(&market.buyer).await["locked"], 0);
 
-    let fair = market.offer(&market.buyer, &player, 130_000).await;
+    let fair = market.offer(&market.buyer, &player, 160_000).await;
     assert_eq!(fair.status, StatusCode::OK, "{}", fair.body);
     assert_eq!(fair.body["status"], "accepted");
     assert!(market.holds(&market.buyer, &player).await);
     assert_eq!(
         market.finances(&market.buyer).await["season_totals"]["purchases"],
-        -130_000
+        -160_000
     );
     market.db.finish().await;
 }
@@ -541,6 +541,11 @@ async fn the_ai_answers_at_once_from_the_national_curve() {
 async fn on_monday_the_ai_lists_its_best_idle_reserve() {
     let market = market().await;
     let ai_club = club_id(&market.app, &market.id, &market.buyer.session, AI_CLUB).await;
+    sqlx::query("DELETE FROM players WHERE club_id = $1::uuid AND academy_seasons > 0")
+        .bind(&ai_club)
+        .execute(&market.db.pool)
+        .await
+        .expect("the prospect of the season stays out of this sale");
     sqlx::query("UPDATE players SET idle_matches = 10 WHERE club_id = $1::uuid")
         .bind(&ai_club)
         .execute(&market.db.pool)

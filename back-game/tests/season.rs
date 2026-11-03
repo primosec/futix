@@ -129,7 +129,7 @@ async fn the_season_starts_on_monday_and_the_ai_cuts_squads_left_too_big() {
         get(&app, &friend, squad.clone()).await["players"]
             .as_array()
             .map(Vec::len),
-        Some(30)
+        Some(31)
     );
 
     let sunday_night = tick(&db.pool, "2026-11-09T02:59:00Z").await;

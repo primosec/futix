@@ -17,7 +17,7 @@ use crate::{
         career::{self, FIRST_RETIREMENT_AGE},
         economy::{self, Money},
         league::LeagueStatus,
-        player::{MAX_AGE, PlayerId},
+        player::{MAX_AGE, PlayerError, PlayerId},
         roster::{Roster, RosterPlayer},
         schedule,
         turnover::{self, Manager, SquadTurn},
@@ -29,6 +29,16 @@ use crate::{
         world::{self, ClubLock, NewPlayer, PlayerUpdate},
     },
 };
+
+pub(super) type SquadRenewal =
+    fn(&mut Roster, Manager, &mut ChaCha8Rng) -> Result<SquadTurn, PlayerError>;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Renewed {
+    pub(super) retired: usize,
+    pub(super) released: usize,
+    pub(super) joined: usize,
+}
 
 #[derive(Debug, Default)]
 struct SquadChanges {
@@ -115,11 +125,15 @@ async fn turn(pool: &PgPool, league_id: Uuid, now: DateTime<Utc>) -> Result<bool
 
     let retired_outside =
         retire_free_agents(&mut transaction, league_id, season.number, now, &mut rng).await?;
-    let changes = turn_squads(&mut transaction, league_id, &clubs, &mut rng).await?;
-    world::update_players(&mut transaction, league_id, &changes.updates).await?;
-    world::retire_players(&mut transaction, league_id, &changes.retired, now).await?;
-    world::release_players(&mut transaction, league_id, &changes.released).await?;
-    world::insert_players(&mut transaction, league_id, &changes.joined).await?;
+    let renewed = renew_squads(
+        &mut transaction,
+        league_id,
+        &clubs,
+        turnover::turn_squad,
+        now,
+        &mut rng,
+    )
+    .await?;
 
     let number = season.number.checked_add(1).ok_or(LeaguesError::Schedule)?;
     let starts_on = schedule::season_start(now).ok_or(LeaguesError::Schedule)?;
@@ -144,9 +158,9 @@ async fn turn(pool: &PgPool, league_id: Uuid, now: DateTime<Utc>) -> Result<bool
         %league_id,
         season = number,
         %starts_on,
-        retired = changes.retired.len() + retired_outside,
-        released = changes.released.len(),
-        joined = changes.joined.len(),
+        retired = renewed.retired + retired_outside,
+        released = renewed.released,
+        joined = renewed.joined,
         "season turned"
     );
     Ok(true)
@@ -210,12 +224,14 @@ fn retires(age: i16, rng: &mut impl Rng) -> bool {
     career::retires(u8::try_from(age).unwrap_or(u8::MAX), rng)
 }
 
-async fn turn_squads(
+pub(super) async fn renew_squads(
     connection: &mut PgConnection,
     league_id: Uuid,
     clubs: &[ClubLock],
+    renewal: SquadRenewal,
+    now: DateTime<Utc>,
     rng: &mut ChaCha8Rng,
-) -> Result<SquadChanges, LeaguesError> {
+) -> Result<Renewed, LeaguesError> {
     let club_ids: Vec<Uuid> = clubs.iter().map(|club| club.id).collect();
     let mut squads: BTreeMap<Uuid, Vec<RosterPlayer>> = BTreeMap::new();
     for row in world::club_players(&mut *connection, league_id, &club_ids).await? {
@@ -232,10 +248,18 @@ async fn turn_squads(
         } else {
             Manager::Ai
         };
-        let turn = turnover::turn_squad(&mut roster, manager, rng)?;
+        let turn = renewal(&mut roster, manager, rng)?;
         changes.record(club.id, &roster, turn);
     }
-    Ok(changes)
+    world::update_players(&mut *connection, league_id, &changes.updates).await?;
+    world::retire_players(&mut *connection, league_id, &changes.retired, now).await?;
+    world::release_players(&mut *connection, league_id, &changes.released).await?;
+    world::insert_players(&mut *connection, league_id, &changes.joined).await?;
+    Ok(Renewed {
+        retired: changes.retired.len(),
+        released: changes.released.len(),
+        joined: changes.joined.len(),
+    })
 }
 
 fn newcomer(club_id: Option<Uuid>, player: &RosterPlayer) -> Option<NewPlayer> {

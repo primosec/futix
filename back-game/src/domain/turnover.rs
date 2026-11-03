@@ -47,7 +47,16 @@ pub fn turn_squad(
 ) -> Result<SquadTurn, PlayerError> {
     let retired = roster.age_and_retire(rng);
     roster.start_season();
+    let mut turn = open_squad(roster, manager, rng)?;
+    turn.retired = retired;
+    Ok(turn)
+}
 
+pub fn open_squad(
+    roster: &mut Roster,
+    manager: Manager,
+    rng: &mut impl Rng,
+) -> Result<SquadTurn, PlayerError> {
     let (player, progress) = academy::prospect(rng)?;
     let prospect = newcomer(player, progress, rng);
     let mut newcomers = vec![prospect.squad.id];
@@ -70,7 +79,7 @@ pub fn turn_squad(
         roster.receive(called);
     }
     Ok(SquadTurn {
-        retired,
+        retired: Vec::new(),
         released,
         newcomers,
     })
@@ -92,7 +101,7 @@ mod tests {
     use rand::{SeedableRng, rngs::ChaCha8Rng};
     use uuid::Uuid;
 
-    use super::{FIRST_DIVISION, Manager, SECOND_DIVISION, division_after, turn_squad};
+    use super::{FIRST_DIVISION, Manager, SECOND_DIVISION, division_after, open_squad, turn_squad};
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
@@ -200,6 +209,28 @@ mod tests {
             assert_eq!(player.squad.condition, Condition::FULL);
             assert_eq!(player.injured_for, 0);
         }
+    }
+
+    #[test]
+    fn the_first_season_only_brings_the_prospect() {
+        let mut roster = squad(20, 3);
+        let turn = open_squad(
+            &mut roster,
+            Manager::Coach,
+            &mut ChaCha8Rng::seed_from_u64(5),
+        )
+        .expect("opened squad");
+        assert_eq!(turn.retired, Vec::new());
+        assert_eq!(turn.newcomers.len(), 1);
+        assert_eq!(roster.len(), 21);
+        assert_eq!(
+            roster
+                .players()
+                .iter()
+                .filter(|player| player.squad.player.age() == 41)
+                .count(),
+            3
+        );
     }
 
     #[test]

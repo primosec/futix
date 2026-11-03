@@ -522,7 +522,7 @@ async fn veterans_retire_and_the_academy_fills_the_squad_to_fifteen() {
     .execute(pool)
     .await
     .expect("catalog players outside the league");
-    assert_eq!(league.squad(&ai_club).await.len(), 16);
+    assert_eq!(league.squad(&ai_club).await.len(), 17);
 
     league.finish_at_once().await;
     assert_eq!(league.turn(TURNOVER).await, 1);

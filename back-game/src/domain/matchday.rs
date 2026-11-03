@@ -109,6 +109,13 @@ pub struct PlayedMatch {
     pub away_by_coach: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct PlayedFriendly {
+    pub report: MatchReport,
+    pub home: TeamSheet,
+    pub away: TeamSheet,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MatchdayError {
     #[error("club {0} is not in the matchday")]
@@ -208,6 +215,21 @@ fn replacement(
         .map(|player| player.squad.clone())
 }
 
+pub fn play_friendly(
+    home: (&Roster, Option<&LineupPlan>),
+    away: (&Roster, Option<&LineupPlan>),
+    rng: &mut impl Rng,
+) -> Result<PlayedFriendly, LineupError> {
+    let sheet = |(roster, plan): (&Roster, Option<&LineupPlan>), rng: &mut _| match plan {
+        Some(plan) => coach_lineup(roster, plan),
+        None => lineup(roster, AI_FORMATION, ai_tactic(rng)),
+    };
+    let home = sheet(home, rng)?;
+    let away = sheet(away, rng)?;
+    let report = engine::simulate_friendly(&home, &away, rng);
+    Ok(PlayedFriendly { report, home, away })
+}
+
 pub fn play_day(
     rosters: &mut [Roster],
     plans: &[Option<LineupPlan>],
@@ -265,7 +287,10 @@ mod tests {
     use rand::{SeedableRng, rngs::ChaCha8Rng};
     use uuid::Uuid;
 
-    use super::{LineupPlan, MatchdayError, Pairing, PlanError, coach_lineup, lineup, play_day};
+    use super::{
+        AI_FORMATION, LineupPlan, MatchdayError, Pairing, PlanError, coach_lineup, lineup,
+        play_day, play_friendly,
+    };
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
@@ -338,6 +363,25 @@ mod tests {
 
     fn ids(sheet_ids: impl Iterator<Item = PlayerId>) -> Vec<PlayerId> {
         sheet_ids.collect()
+    }
+
+    #[test]
+    fn a_friendly_uses_the_coach_plan_against_the_ai_and_changes_nobody() {
+        let home = squad(0, 72);
+        let away = squad(100, 72);
+        let plan = LineupPlan::suggested(&home).expect("a suggested plan");
+        let mut rng = ChaCha8Rng::seed_from_u64(31);
+        let played =
+            play_friendly((&home, Some(&plan)), (&away, None), &mut rng).expect("a friendly");
+        assert_eq!(played.home.formation(), plan.formation);
+        assert_eq!(played.home.tactic(), plan.tactic);
+        assert_eq!(played.away.formation(), AI_FORMATION);
+        assert_eq!(
+            ids(played.home.starters().iter().map(|player| player.id)),
+            plan.starters
+        );
+        assert_eq!(home, squad(0, 72));
+        assert_eq!(away, squad(100, 72));
     }
 
     #[test]

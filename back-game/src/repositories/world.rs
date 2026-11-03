@@ -626,6 +626,20 @@ pub async fn set_divisions(
     Ok(result.rows_affected())
 }
 
+pub async fn coached_club(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    coach_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT id FROM clubs WHERE league_id = $1 AND coach_id = $2",
+        league_id,
+        coach_id,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
 pub async fn lock_coached_club(
     connection: &mut PgConnection,
     league_id: Uuid,

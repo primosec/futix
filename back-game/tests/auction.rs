@@ -305,7 +305,7 @@ async fn a_full_squad_cannot_bid_until_it_releases_someone() {
     league.tick(WEDNESDAY).await;
     let lot = league.lots().await.first().cloned().expect("a lot");
     let minimum = lot["minimum_bid"].as_i64().expect("minimum");
-    assert_eq!(league.squad_size().await, 30);
+    assert_eq!(league.squad_size().await, 31);
     assert_eq!(
         league.bid(&id(&lot), minimum).await.body["code"],
         "squad_full"

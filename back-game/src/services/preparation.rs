@@ -10,6 +10,7 @@ use super::{
     convert::{self, DataError},
     leagues::{self, League, LeaguesError, lock_setup},
     squads,
+    turnover::renew_squads,
 };
 use crate::{
     domain::{
@@ -19,6 +20,7 @@ use crate::{
         roster::{MAX_SQUAD, Roster, RosterPlayer},
         schedule,
         setup::{DIVISION_CLUBS, LEAGUE_ROUNDS},
+        turnover,
     },
     repositories::{
         leagues as league_rows,
@@ -95,6 +97,15 @@ pub async fn start(
     let rows = world::club_players(&mut *transaction, league_id, &without_coach).await?;
     let released = cut_to_squad_limit(&rows)?;
     world::release_players(&mut transaction, league_id, &released).await?;
+    let renewed = renew_squads(
+        &mut transaction,
+        league_id,
+        &clubs,
+        turnover::open_squad,
+        now,
+        &mut rng,
+    )
+    .await?;
     if !league_rows::start_preparation(&mut transaction, league_id, now).await? {
         return Err(LeaguesError::NotInSetup);
     }
@@ -117,7 +128,8 @@ pub async fn start(
     transaction.commit().await?;
     tracing::info!(
         %league_id,
-        released = released.len(),
+        released = released.len() + renewed.released,
+        prospects = renewed.joined,
         %starts_on,
         fixtures = season.fixtures,
         "preparation started"

@@ -55,7 +55,7 @@ A API sobe em `http://127.0.0.1:8080`:
 | `POST /v1/leagues/join` | Entra numa liga pelo código |
 | `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o número da temporada, o início da preparação e a segunda da estreia |
 | `GET /v1/leagues/{id}/preparation` | Prévia: a segunda da estreia se a preparação começar agora e quantos dias ela terá (de 1 a 7) |
-| `POST /v1/leagues/{id}/preparation` | O criador encerra a montagem e inicia a preparação; a estreia é a segunda seguinte. As duas divisões precisam ter 20 clubes. Os clubes sem técnico ficam com 26 jogadores, e os jogos da temporada são sorteados e guardados com as datas |
+| `POST /v1/leagues/{id}/preparation` | O criador encerra a montagem e inicia a preparação; a estreia é a segunda seguinte. As duas divisões precisam ter 20 clubes. Cada clube recebe uma revelação da base, os clubes sem técnico ficam com 26 jogadores, e os jogos da temporada são sorteados e guardados com as datas |
 | `GET /v1/leagues/{id}/matches` | Jogos da temporada por data e hora, com placar dos já jogados e filtros `season`, `division` e `club_id`; os da copa ficam sem clubes até o fim do turno. Sem `season`, a temporada atual |
 | `GET /v1/leagues/{id}/standings` | Classificação das duas divisões (pontos, vitórias, saldo, gols pró, confronto direto e sorteio), da temporada atual ou da temporada `season` |
 | `GET /v1/leagues/{id}/titles` | Campeões de cada temporada encerrada (Série A, Série B e copa), com o técnico do clube naquele dia |
@@ -65,6 +65,8 @@ A API sobe em `http://127.0.0.1:8080`:
 | `POST /v1/leagues/{id}/clubs/{club_id}/claim` | O técnico assume um clube livre (um por técnico). Na preparação depois de uma temporada, quem já tem clube troca por um livre, e o antigo fica com a IA |
 | `GET /v1/leagues/{id}/clubs/{club_id}/players` | Elenco do clube por posição: overall, os 7 atributos, condição, lesão e revelação |
 | `GET /v1/leagues/{id}/clubs/{club_id}/lineup`, `PUT` | Escalação do clube (formação, tática, 11 titulares na ordem da formação, banco e limite de cansaço). Só o técnico vê, a não ser na preparação, e sem escalação salva vem a sugestão da IA. O `PUT` salva (só o técnico, fora da montagem) e fica travado das 19h até o jogo do dia ser jogado |
+| `GET /v1/leagues/{id}/friendlies` | Amistosos do clube do técnico na temporada, pedidos e recebidos, com placar, formações e táticas |
+| `POST /v1/leagues/{id}/friendlies` | Amistoso de teste na preparação (`opponent_id`): 1 por dia, jogado na hora em casa com a escalação salva ou a sugerida. Devolve placar, posse, chances e gols, e não cansa, não machuca, não dá XP nem conta na tabela |
 | `GET /v1/leagues/{id}/clubs/{club_id}/finances` | Cofre do clube (só o técnico): saldo, dinheiro preso em lances e ofertas, disponível, totais da temporada por tipo e o extrato da temporada (saldo anterior, prêmios, verba fixa, ingressos, patrocínio, despesas, compras e vendas) |
 | `GET /v1/leagues/{id}/auction` | Leilão do dia: lotes abertos (jogador, origem, lance inicial, mínimo, líder e, se foi posto à venda, o vendedor) e os fechados nas últimas 24 horas |
 | `POST /v1/leagues/{id}/auction/lots/{lot_id}/bids` | Lance do técnico (`amount`); o dinheiro fica preso enquanto ele está na frente, e a IA responde na hora até o teto dela |

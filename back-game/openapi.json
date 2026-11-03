@@ -1720,6 +1720,158 @@
         ]
       }
     },
+    "/v1/leagues/{id}/friendlies": {
+      "get": {
+        "tags": [
+          "friendlies"
+        ],
+        "operationId": "list_friendlies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Friendlies of the signed in coach's club in the current season, played or received, newest first. Empty for a member without a club",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FriendlyListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "friendlies"
+        ],
+        "operationId": "play_friendly",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FriendlyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The friendly, played at once at home with the saved lineup (or the suggested one) against the opponent's saved lineup or the AI. It does not tire, injure or give XP and does not count for the table",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayedFriendlyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only coaches play friendlies",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "friendlies_closed, friendly_already_played, lineup_unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_opponent, invalid_request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/leagues/{id}/matches": {
       "get": {
         "tags": [
@@ -2816,6 +2968,171 @@
           "5-4-1"
         ]
       },
+      "FriendlyClubResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "FriendlyGoalResponse": {
+        "type": "object",
+        "required": [
+          "minute",
+          "side",
+          "scorer"
+        ],
+        "properties": {
+          "minute": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "side": {
+            "$ref": "#/components/schemas/MatchSide"
+          },
+          "scorer": {
+            "$ref": "#/components/schemas/GoalPlayerResponse"
+          },
+          "assist": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GoalPlayerResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "FriendlyListResponse": {
+        "type": "object",
+        "required": [
+          "friendlies"
+        ],
+        "properties": {
+          "friendlies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendlyResponse"
+            }
+          }
+        }
+      },
+      "FriendlyRequest": {
+        "type": "object",
+        "required": [
+          "opponent_id"
+        ],
+        "properties": {
+          "opponent_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FriendlyResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "played_at",
+          "home",
+          "away"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "played_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "home": {
+            "$ref": "#/components/schemas/FriendlySideResponse"
+          },
+          "away": {
+            "$ref": "#/components/schemas/FriendlySideResponse"
+          }
+        }
+      },
+      "FriendlySideResponse": {
+        "type": "object",
+        "required": [
+          "club",
+          "formation",
+          "tactic",
+          "goals"
+        ],
+        "properties": {
+          "club": {
+            "$ref": "#/components/schemas/FriendlyClubResponse"
+          },
+          "formation": {
+            "$ref": "#/components/schemas/Formation"
+          },
+          "tactic": {
+            "$ref": "#/components/schemas/Tactic"
+          },
+          "goals": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "FriendlyStatsResponse": {
+        "type": "object",
+        "required": [
+          "chances",
+          "shots_on_target",
+          "possession_percent"
+        ],
+        "properties": {
+          "chances": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "shots_on_target": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "possession_percent": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0
+          }
+        }
+      },
+      "GoalPlayerResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "HealthResponse": {
         "type": "object",
         "required": [
@@ -3342,6 +3659,13 @@
           }
         }
       },
+      "MatchSide": {
+        "type": "string",
+        "enum": [
+          "home",
+          "away"
+        ]
+      },
       "OfferListResponse": {
         "type": "object",
         "required": [
@@ -3450,6 +3774,32 @@
           "cancelled",
           "expired"
         ]
+      },
+      "PlayedFriendlyResponse": {
+        "type": "object",
+        "required": [
+          "friendly",
+          "home_stats",
+          "away_stats",
+          "goals"
+        ],
+        "properties": {
+          "friendly": {
+            "$ref": "#/components/schemas/FriendlyResponse"
+          },
+          "home_stats": {
+            "$ref": "#/components/schemas/FriendlyStatsResponse"
+          },
+          "away_stats": {
+            "$ref": "#/components/schemas/FriendlyStatsResponse"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendlyGoalResponse"
+            }
+          }
+        }
       },
       "PlayerListResponse": {
         "type": "object",
@@ -4274,7 +4624,11 @@
     },
     {
       "name": "lineups",
-      "description": "Lineup and tactic of each club, locked from 19:00 until the match is played"
+      "description": "Lineup and tactic of each club, locked from 19:00 until the match is played; open to every member during the preparation"
+    },
+    {
+      "name": "friendlies",
+      "description": "Test friendlies of the preparation: one a day per club, played at once, without fatigue, injuries or XP"
     }
   ]
 }

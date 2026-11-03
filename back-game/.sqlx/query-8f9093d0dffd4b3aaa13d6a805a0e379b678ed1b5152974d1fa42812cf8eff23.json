@@ -1,0 +1,162 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            f.id, f.played_at,\n            f.home_club_id, h.name AS home_name, f.home_formation, f.home_tactic, f.home_goals,\n            f.away_club_id, a.name AS away_name, f.away_formation, f.away_tactic, f.away_goals\n        FROM friendlies f\n        JOIN clubs h ON h.id = f.home_club_id\n        JOIN clubs a ON a.id = f.away_club_id\n        WHERE f.league_id = $1\n          AND f.season_id = $2\n          AND (f.home_club_id = $3 OR f.away_club_id = $3)\n        ORDER BY f.played_at DESC, f.id DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "played_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "played_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "home_club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "home_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "home_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "home_formation",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "home_formation"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "home_tactic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "home_tactic"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "home_goals",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "home_goals"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "away_club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "away_club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "away_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "away_formation",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "away_formation"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "away_tactic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "away_tactic"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "away_goals",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "friendlies",
+            "name": "away_goals"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8f9093d0dffd4b3aaa13d6a805a0e379b678ed1b5152974d1fa42812cf8eff23"
+}

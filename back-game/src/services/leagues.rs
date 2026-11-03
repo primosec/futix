@@ -93,6 +93,12 @@ pub enum LeaguesError {
     OfferClosed,
     #[error("clubs of the second division only sign base players")]
     BaseOnly,
+    #[error("friendlies are only played during the preparation")]
+    FriendliesClosed,
+    #[error("the club already played its friendly today")]
+    FriendlyPlayed,
+    #[error("the opponent must be another club of the league")]
+    InvalidOpponent,
     #[error(transparent)]
     Bid(#[from] BidError),
     #[error("the season could not be scheduled")]

@@ -30,7 +30,8 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "finances", description = "Club cofre and ledger"),
         (name = "auction", description = "Daily auction: lots drawn by band each day, players put on sale by clubs, open bids held from the cofre, AI clubs bidding up to their ceiling"),
         (name = "offers", description = "Direct offers between clubs; the AI answers for its clubs at once"),
-        (name = "lineups", description = "Lineup and tactic of each club, locked from 19:00 until the match is played"),
+        (name = "lineups", description = "Lineup and tactic of each club, locked from 19:00 until the match is played; open to every member during the preparation"),
+        (name = "friendlies", description = "Test friendlies of the preparation: one a day per club, played at once, without fatigue, injuries or XP"),
     )
 )]
 pub(super) struct ApiDoc;

@@ -194,9 +194,9 @@ async fn the_owner_starts_the_preparation_and_clubs_without_a_coach_keep_twenty_
 
     let ai_club = club_id(&app, &owner, &league, "A 01").await;
     assert_eq!(squad(&app, &owner, &league, &ai_club).await.len(), 26);
-    assert_eq!(squad(&app, &owner, &league, &coached).await.len(), 30);
+    assert_eq!(squad(&app, &owner, &league, &coached).await.len(), 31);
     let released = free_agents(&db.pool).await;
-    assert_eq!(released.len(), 4);
+    assert_eq!(released.len(), 5);
     assert!(released.iter().all(|name| name.starts_with("Reserva A 01")));
 
     let again = start(&app, &owner, &league).await;
@@ -237,8 +237,8 @@ async fn the_coach_cuts_the_squad_during_the_preparation() {
             .as_str()
             .is_some_and(|name| name.starts_with("Reserva"))
     });
-    let four = reserves.get(4..8).expect("four reserves");
-    let early = release(&app, &friend, &league, &mine, &as_refs(four)).await;
+    let five = reserves.get(4..9).expect("five reserves");
+    let early = release(&app, &friend, &league, &mine, &as_refs(five)).await;
     assert_eq!(early.status, StatusCode::CONFLICT);
     assert_eq!(early.body["code"], "league_in_setup");
 
@@ -253,7 +253,7 @@ async fn the_coach_cuts_the_squad_during_the_preparation() {
     for (ids, status, code) in [
         (keepers.clone(), StatusCode::CONFLICT, "last_at_position"),
         (
-            too_many.get(..16).expect("sixteen").to_vec(),
+            too_many.get(..17).expect("seventeen").to_vec(),
             StatusCode::CONFLICT,
             "squad_too_small",
         ),
@@ -268,7 +268,7 @@ async fn the_coach_cuts_the_squad_during_the_preparation() {
             "invalid_players",
         ),
         (
-            vec![four[0].clone(), four[0].clone()],
+            vec![five[0].clone(), five[0].clone()],
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_players",
         ),
@@ -278,7 +278,7 @@ async fn the_coach_cuts_the_squad_during_the_preparation() {
         assert_eq!(reply.body["code"], code);
     }
     assert_eq!(
-        release(&app, &owner, &league, &mine, &as_refs(four))
+        release(&app, &owner, &league, &mine, &as_refs(five))
             .await
             .status,
         StatusCode::FORBIDDEN
@@ -290,15 +290,15 @@ async fn the_coach_cuts_the_squad_during_the_preparation() {
         StatusCode::FORBIDDEN
     );
 
-    let cut = release(&app, &friend, &league, &mine, &as_refs(four)).await;
+    let cut = release(&app, &friend, &league, &mine, &as_refs(five)).await;
     assert_eq!(cut.status, StatusCode::OK, "{}", cut.body);
     let left = cut.body["players"].as_array().expect("players");
     assert_eq!(left.len(), 26);
     assert!(
         left.iter()
-            .all(|player| !four.iter().any(|id| player["id"] == id.as_str()))
+            .all(|player| !five.iter().any(|id| player["id"] == id.as_str()))
     );
-    assert_eq!(free_agents(&db.pool).await.len(), 4);
+    assert_eq!(free_agents(&db.pool).await.len(), 5);
     assert_eq!(squad(&app, &owner, &league, &mine).await.len(), 26);
     db.finish().await;
 }
@@ -357,7 +357,14 @@ async fn base_squads_start_the_preparation_untouched() {
 
     let club = club_id(&app, &owner, &league, "A 01").await;
     let players = squad(&app, &owner, &league, &club).await;
-    assert_eq!(players.len(), 20);
+    assert_eq!(players.len(), 21);
+    assert_eq!(
+        players
+            .iter()
+            .filter(|player| player["academy"] == true)
+            .count(),
+        1
+    );
     let first = players.first().expect("a player");
     assert!(first["overall"].as_u64().is_some_and(|overall| overall > 0));
     assert_eq!(first["condition"], 100);

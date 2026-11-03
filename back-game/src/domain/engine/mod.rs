@@ -114,10 +114,30 @@ enum Moment {
     Chance,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rules {
+    knockout: bool,
+    injuries: bool,
+}
+
+const LEAGUE_RULES: Rules = Rules {
+    knockout: false,
+    injuries: true,
+};
+const KNOCKOUT_RULES: Rules = Rules {
+    knockout: true,
+    injuries: true,
+};
+const FRIENDLY_RULES: Rules = Rules {
+    knockout: false,
+    injuries: false,
+};
+
 struct Live {
     timeline: BinaryHeap<Reverse<(u8, Moment)>>,
     events: Vec<MatchEvent>,
     possession: Possession,
+    injuries: bool,
 }
 
 impl Live {
@@ -133,7 +153,7 @@ impl Live {
         rng: &mut impl Rng,
     ) {
         let remaining = MATCH_MINUTES.saturating_sub(entered_at);
-        if remaining < 2 {
+        if !self.injuries || remaining < 2 {
             return;
         }
         let chance =
@@ -152,14 +172,18 @@ impl Live {
 }
 
 pub fn simulate(home: &TeamSheet, away: &TeamSheet, rng: &mut impl Rng) -> MatchReport {
-    play(home, away, false, rng)
+    play(home, away, LEAGUE_RULES, rng)
 }
 
 pub fn simulate_knockout(home: &TeamSheet, away: &TeamSheet, rng: &mut impl Rng) -> MatchReport {
-    play(home, away, true, rng)
+    play(home, away, KNOCKOUT_RULES, rng)
 }
 
-fn play(home: &TeamSheet, away: &TeamSheet, knockout: bool, rng: &mut impl Rng) -> MatchReport {
+pub fn simulate_friendly(home: &TeamSheet, away: &TeamSheet, rng: &mut impl Rng) -> MatchReport {
+    play(home, away, FRIENDLY_RULES, rng)
+}
+
+fn play(home: &TeamSheet, away: &TeamSheet, rules: Rules, rng: &mut impl Rng) -> MatchReport {
     let mut sides = [
         SideState::new(Side::Home, home),
         SideState::new(Side::Away, away),
@@ -168,6 +192,7 @@ fn play(home: &TeamSheet, away: &TeamSheet, knockout: bool, rng: &mut impl Rng) 
         timeline: BinaryHeap::new(),
         events: Vec::new(),
         possession: Possession::default(),
+        injuries: rules.injuries,
     };
     schedule_match(&sides, &mut live, rng);
 
@@ -197,7 +222,7 @@ fn play(home: &TeamSheet, away: &TeamSheet, knockout: bool, rng: &mut impl Rng) 
     }
 
     let [home_team, away_team] = sides;
-    let shootout = (knockout && home_team.stats.goals == away_team.stats.goals)
+    let shootout = (rules.knockout && home_team.stats.goals == away_team.stats.goals)
         .then(|| shootout::take(&home_team, &away_team, rng));
     let (mut home_stats, mut appearances) = home_team.finish();
     let (mut away_stats, away_appearances) = away_team.finish();
@@ -260,7 +285,10 @@ mod tests {
     use rand::{SeedableRng, rngs::ChaCha8Rng};
     use uuid::Uuid;
 
-    use super::{MatchEvent, MatchReport, Side, SubstitutionReason, simulate, simulate_knockout};
+    use super::{
+        MatchEvent, MatchReport, Side, SubstitutionReason, simulate, simulate_friendly,
+        simulate_knockout,
+    };
     use crate::domain::{
         attributes::Attributes,
         condition::Condition,
@@ -467,6 +495,27 @@ mod tests {
             home_wins * 10 > away_wins * 11,
             "home {home_wins} away {away_wins}"
         );
+    }
+
+    #[test]
+    fn friendlies_never_injure_anyone_and_end_without_penalties() {
+        let home = tired_team(1_000, 75, 45, Formation::F442, Tactic::PressaoAlta);
+        let away = tired_team(2_000, 75, 45, Formation::F442, Tactic::PressaoAlta);
+        let mut draws = 0;
+        for seed in 0..2_000 {
+            let report = simulate_friendly(&home, &away, &mut ChaCha8Rng::seed_from_u64(seed));
+            assert!(
+                !report
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, MatchEvent::Injury { .. }))
+            );
+            assert_eq!(report.shootout, None);
+            if report.home.goals == report.away.goals {
+                draws += 1;
+            }
+        }
+        assert!(draws > 0);
     }
 
     #[test]
