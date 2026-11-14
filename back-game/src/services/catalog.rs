@@ -12,7 +12,7 @@ use crate::{
         setup::{self, Candidate, Pyramid},
     },
     import::ea::ImportedPlayer,
-    repositories::catalog::{self, CatalogEntry},
+    repositories::catalog::{self, CardColumns, CatalogEntry},
 };
 
 pub const IMPORT_BATCH: usize = 1_000;
@@ -135,5 +135,32 @@ fn entry(imported: &ImportedPlayer) -> Result<CatalogEntry, DataError> {
         nation: imported.nation.clone(),
         league: imported.league.clone(),
         team: imported.team.clone(),
+        card: CardColumns {
+            detailed: imported
+                .card
+                .detailed
+                .iter()
+                .copied()
+                .map(i16::from)
+                .collect(),
+            goalkeeping: imported
+                .card
+                .goalkeeping
+                .iter()
+                .flatten()
+                .copied()
+                .map(i16::from)
+                .collect(),
+            weak_foot: i16::from(imported.card.weak_foot),
+            skill_moves: i16::from(imported.card.skill_moves),
+            preferred_foot: imported.card.preferred_foot.code().to_owned(),
+            height_cm: small(imported.card.height_cm)?,
+            weight_kg: small(imported.card.weight_kg)?,
+            play_styles: imported.card.play_styles.clone(),
+        },
     })
+}
+
+fn small(value: u16) -> Result<i16, DataError> {
+    i16::try_from(value).map_err(|_| DataError::OutOfRange(i64::from(value)))
 }

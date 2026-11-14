@@ -2516,6 +2516,73 @@
         ]
       }
     },
+    "/v1/leagues/{id}/players/{player_id}": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "operationId": "get_player",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "player_id",
+            "in": "path",
+            "description": "Player id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The player card: the 7 game attributes, condition, current club, the EA base data with every detailed attribute (players from the base only, as imported; they do not evolve) and the numbers of the current season. The ceiling stays hidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerCardResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/leagues/{id}/preparation": {
       "get": {
         "tags": [
@@ -2642,6 +2709,102 @@
           },
           "409": {
             "description": "league_not_in_setup, divisions_incomplete",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/leagues/{id}/scorers": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "operationId": "list_scorers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "League id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "competition",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Competition"
+            }
+          },
+          {
+            "name": "division",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 2,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Top 20 scorers of a competition in the current season, or in the season number given: the league of a division (the first by default) or the cup, with their assists. Counts the matches played since the match reports exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScorersResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_season, invalid_competition, invalid_division",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2892,6 +3055,40 @@
         },
         "additionalProperties": false
       },
+      "BaseOriginResponse": {
+        "type": "object",
+        "required": [
+          "ea_overall",
+          "nation",
+          "league",
+          "team"
+        ],
+        "properties": {
+          "ea_overall": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nation": {
+            "type": "string"
+          },
+          "league": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardDetailsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "BidRequest": {
         "type": "object",
         "required": [
@@ -2905,6 +3102,97 @@
           }
         },
         "additionalProperties": false
+      },
+      "CardAttributeResponse": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "CardClubResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CardDetailsResponse": {
+        "type": "object",
+        "required": [
+          "attributes",
+          "goalkeeping",
+          "weak_foot",
+          "skill_moves",
+          "preferred_foot",
+          "height_cm",
+          "weight_kg",
+          "play_styles"
+        ],
+        "properties": {
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAttributeResponse"
+            }
+          },
+          "goalkeeping": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAttributeResponse"
+            }
+          },
+          "weak_foot": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1
+          },
+          "skill_moves": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1
+          },
+          "preferred_foot": {
+            "$ref": "#/components/schemas/Foot"
+          },
+          "height_cm": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "weight_kg": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "play_styles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "ClubListResponse": {
         "type": "object",
@@ -3087,6 +3375,13 @@
             }
           }
         }
+      },
+      "Foot": {
+        "type": "string",
+        "enum": [
+          "right",
+          "left"
+        ]
       },
       "Formation": {
         "type": "string",
@@ -4258,6 +4553,100 @@
           }
         }
       },
+      "PlayerCardResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "age",
+          "primary_position",
+          "alternative_positions",
+          "overall",
+          "ratings",
+          "condition",
+          "injured_for",
+          "academy",
+          "retired"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "primary_position": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "alternative_positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            }
+          },
+          "overall": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ratings": {
+            "$ref": "#/components/schemas/RatingsResponse"
+          },
+          "condition": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0
+          },
+          "injured_for": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "academy": {
+            "type": "boolean"
+          },
+          "retired": {
+            "type": "boolean"
+          },
+          "club": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardClubResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "base": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BaseOriginResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "season": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeasonStatsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "PlayerListResponse": {
         "type": "object",
         "required": [
@@ -4608,6 +4997,61 @@
           }
         }
       },
+      "ScorerResponse": {
+        "type": "object",
+        "required": [
+          "player",
+          "goals",
+          "assists"
+        ],
+        "properties": {
+          "player": {
+            "$ref": "#/components/schemas/MatchPlayerResponse"
+          },
+          "club": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchClubResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goals": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "assists": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ScorersResponse": {
+        "type": "object",
+        "required": [
+          "scorers"
+        ],
+        "properties": {
+          "season": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeasonResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scorers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScorerResponse"
+            }
+          }
+        }
+      },
       "SeasonResponse": {
         "type": "object",
         "required": [
@@ -4622,6 +5066,38 @@
           "starts_on": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "SeasonStatsResponse": {
+        "type": "object",
+        "required": [
+          "number",
+          "appearances",
+          "starts",
+          "goals",
+          "assists"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "appearances": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "starts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "goals": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "assists": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

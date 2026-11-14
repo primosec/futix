@@ -60,12 +60,14 @@ A API sobe em `http://127.0.0.1:8080`:
 | `GET /v1/leagues/{id}/standings` | Classificação das duas divisões (pontos, vitórias, saldo, gols pró, confronto direto e sorteio), da temporada atual ou da temporada `season` |
 | `GET /v1/leagues/{id}/matches/{match_id}` | Uma partida: depois de jogada, as estatísticas (chances, finalizações no gol, posse) e os lances (gols, lesões, substituições e mudanças de tática). A escalação e a tática de um lado só aparecem para o técnico dele ou se for o último jogo daquele clube |
 | `GET /v1/leagues/{id}/clubs/{club_id}/last-match` | Estudo do rival: o último jogo oficial do clube, com a escalação e a tática |
+| `GET /v1/leagues/{id}/scorers` | Artilharia da temporada (ou de `season`): os 20 com mais gols de uma competição (`competition` `league` ou `cup`, `division` 1 ou 2), com as assistências |
 | `GET /v1/leagues/{id}/titles` | Campeões de cada temporada encerrada (Série A, Série B e copa), com o técnico do clube naquele dia |
 | `GET /v1/leagues/{id}/clubs` | Clubes da liga, com divisão, técnico, tamanho do elenco e força |
 | `POST /v1/leagues/{id}/clubs` | Completa uma divisão com um time da base (só o criador, na montagem) |
 | `GET /v1/leagues/{id}/clubs/{club_id}`, `PUT` | Um clube; o `PUT` troca o clube por outro time da base (só o criador, na montagem, e só se o clube não tiver técnico) |
 | `POST /v1/leagues/{id}/clubs/{club_id}/claim` | O técnico assume um clube livre (um por técnico). Na preparação depois de uma temporada, quem já tem clube troca por um livre, e o antigo fica com a IA |
 | `GET /v1/leagues/{id}/clubs/{club_id}/players` | Elenco do clube por posição: overall, os 7 atributos, condição, lesão e revelação |
+| `GET /v1/leagues/{id}/players/{player_id}` | Ficha do jogador: os 7 atributos do jogo, condição, clube atual, os dados da base da EA (nação, time de origem, 29 atributos detalhados, goleiro, pé, altura, peso e estilos) e os jogos, gols e assistências da temporada. O teto fica escondido |
 | `GET /v1/leagues/{id}/clubs/{club_id}/lineup`, `PUT` | Escalação do clube (formação, tática, 11 titulares na ordem da formação, banco, limite de cansaço e até 5 ordens de substituição por minuto e placar). Só o técnico vê, a não ser na preparação, e sem escalação salva vem a sugestão da IA. O `PUT` salva (só o técnico, fora da montagem) e fica travado das 19h até o jogo do dia ser jogado |
 | `GET /v1/leagues/{id}/friendlies` | Amistosos do clube do técnico na temporada, pedidos e recebidos, com placar, formações e táticas |
 | `POST /v1/leagues/{id}/friendlies` | Amistoso de teste na preparação (`opponent_id`): 1 por dia, jogado na hora em casa com a escalação salva ou a sugerida. Devolve placar, posse, chances e gols, e não cansa, não machuca, não dá XP nem conta na tabela |
@@ -126,7 +128,7 @@ Dentro de `back-game/`, com o arquivo da EA em `players/`:
 cargo run --release --bin import_ea -- ..\players\male_players.csv --save
 ```
 
-Converte os jogadores para o modelo do jogo, mostra por posição a diferença entre o overall calculado e o da EA e, com `--save`, grava o catálogo no banco. Sem `--save`, só confere. Pode rodar de novo: atualiza os jogadores pelo ID da EA, sem duplicar. O catálogo precisa estar no banco para criar ligas.
+Converte os jogadores para o modelo do jogo, mostra por posição a diferença entre o overall calculado e o da EA e, com `--save`, grava o catálogo no banco, com os dados da ficha (atributos detalhados, goleiro, pé, altura, peso e estilos). Sem `--save`, só confere. Pode rodar de novo: atualiza os jogadores pelo ID da EA, sem duplicar. O catálogo precisa estar no banco para criar ligas.
 
 ## Simular temporadas
 

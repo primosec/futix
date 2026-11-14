@@ -7,10 +7,11 @@ use super::{
     accounts::CurrentUser,
     convert::DataError,
     leagues::{self, LeaguesError},
-    seasons::{Match, Score},
+    seasons::{self, Match, Score, Season},
 };
 use crate::{
     domain::{
+        economy::Competition,
         engine::{Side, SubstitutionReason, TeamStats},
         formation::Formation,
         matchday::PlanError,
@@ -21,10 +22,12 @@ use crate::{
             self, BY_FATIGUE, BY_INJURY, BY_ORDER, EventRow, GOAL, INJURY, PlayedLineupRow,
             SUBSTITUTION, StatsRow, TACTIC,
         },
+        seasons::{CUP, LEAGUE},
         world,
     },
 };
 
+const SCORERS: i64 = 20;
 const HOME: &str = "home";
 const AWAY: &str = "away";
 const COACH: &str = "coach";
@@ -66,6 +69,20 @@ pub struct PlayedLineup {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scorer {
+    pub player: PlayerRef,
+    pub club: Option<PlayerRef>,
+    pub goals: i64,
+    pub assists: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Scorers {
+    pub season: Option<Season>,
+    pub scorers: Vec<Scorer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchDetail {
     pub game: Match,
     pub stats: Option<(TeamStats, TeamStats)>,
@@ -100,6 +117,47 @@ pub async fn last_match(
         return Ok(None);
     };
     load(pool, user, league_id, match_id).await
+}
+
+pub async fn scorers(
+    pool: &PgPool,
+    user: &CurrentUser,
+    league_id: Uuid,
+    season: Option<i16>,
+    competition: Competition,
+    division: i16,
+) -> Result<Scorers, LeaguesError> {
+    leagues::find(pool, user, league_id).await?;
+    let Some(season) = seasons::pick(pool, league_id, season).await? else {
+        return Ok(Scorers::default());
+    };
+    let code = match competition {
+        Competition::League => LEAGUE,
+        Competition::Cup => CUP,
+    };
+    let scorers = reports::scorers(pool, league_id, season.id, code, division, SCORERS)
+        .await?
+        .into_iter()
+        .map(|row| Scorer {
+            player: PlayerRef {
+                id: row.player_id,
+                name: row.name,
+            },
+            club: row
+                .club_id
+                .zip(row.club_name)
+                .map(|(id, name)| PlayerRef { id, name }),
+            goals: row.goals,
+            assists: row.assists,
+        })
+        .collect();
+    Ok(Scorers {
+        season: Some(Season {
+            number: season.number,
+            starts_on: season.starts_on,
+        }),
+        scorers,
+    })
 }
 
 async fn load(

@@ -16,6 +16,19 @@ pub struct CatalogEntry {
     pub nation: String,
     pub league: String,
     pub team: String,
+    pub card: CardColumns,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardColumns {
+    pub detailed: Vec<i16>,
+    pub goalkeeping: Vec<i16>,
+    pub weak_foot: i16,
+    pub skill_moves: i16,
+    pub preferred_foot: String,
+    pub height_cm: i16,
+    pub weight_kg: i16,
+    pub play_styles: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +62,14 @@ struct Columns {
     nation: Vec<String>,
     league: Vec<String>,
     team: Vec<String>,
+    detailed: Vec<String>,
+    goalkeeping: Vec<String>,
+    weak_foot: Vec<i16>,
+    skill_moves: Vec<i16>,
+    preferred_foot: Vec<String>,
+    height_cm: Vec<i16>,
+    weight_kg: Vec<i16>,
+    play_styles: Vec<String>,
 }
 
 impl Columns {
@@ -71,6 +92,21 @@ impl Columns {
         self.nation.push(entry.nation.clone());
         self.league.push(entry.league.clone());
         self.team.push(entry.team.clone());
+        let joined = |values: &[i16]| {
+            values
+                .iter()
+                .map(i16::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        self.detailed.push(joined(&entry.card.detailed));
+        self.goalkeeping.push(joined(&entry.card.goalkeeping));
+        self.weak_foot.push(entry.card.weak_foot);
+        self.skill_moves.push(entry.card.skill_moves);
+        self.preferred_foot.push(entry.card.preferred_foot.clone());
+        self.height_cm.push(entry.card.height_cm);
+        self.weight_kg.push(entry.card.weight_kg);
+        self.play_styles.push(entry.card.play_styles.join(","));
     }
 }
 
@@ -87,21 +123,31 @@ pub async fn upsert(
         INSERT INTO catalog_players (
             ea_id, name, age, primary_position, alternative_positions,
             velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
-            overall, ea_overall, nation, league, team
+            overall, ea_overall, nation, league, team,
+            detailed, goalkeeping, weak_foot, skill_moves, preferred_foot, height_cm, weight_kg,
+            play_styles
         )
         SELECT
             ea_id, name, age, primary_position,
             COALESCE(string_to_array(NULLIF(alternatives, ''), ','), '{}'),
             velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
-            overall, ea_overall, nation, league, team
+            overall, ea_overall, nation, league, team,
+            COALESCE(string_to_array(NULLIF(detailed, ''), ',')::int2[], '{}'),
+            COALESCE(string_to_array(NULLIF(goalkeeping, ''), ',')::int2[], '{}'),
+            weak_foot, skill_moves, preferred_foot, height_cm, weight_kg,
+            COALESCE(string_to_array(NULLIF(play_styles, ''), ','), '{}')
         FROM UNNEST(
             $1::int4[], $2::text[], $3::int2[], $4::text[], $5::text[],
             $6::int2[], $7::int2[], $8::int2[], $9::int2[], $10::int2[], $11::int2[], $12::int2[],
-            $13::int2[], $14::int2[], $15::text[], $16::text[], $17::text[]
+            $13::int2[], $14::int2[], $15::text[], $16::text[], $17::text[],
+            $18::text[], $19::text[], $20::int2[], $21::int2[], $22::text[], $23::int2[],
+            $24::int2[], $25::text[]
         ) AS input (
             ea_id, name, age, primary_position, alternatives,
             velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
-            overall, ea_overall, nation, league, team
+            overall, ea_overall, nation, league, team,
+            detailed, goalkeeping, weak_foot, skill_moves, preferred_foot, height_cm, weight_kg,
+            play_styles
         )
         ON CONFLICT ON CONSTRAINT uq_catalog_players_ea_id DO UPDATE SET
             name = EXCLUDED.name,
@@ -120,6 +166,14 @@ pub async fn upsert(
             nation = EXCLUDED.nation,
             league = EXCLUDED.league,
             team = EXCLUDED.team,
+            detailed = EXCLUDED.detailed,
+            goalkeeping = EXCLUDED.goalkeeping,
+            weak_foot = EXCLUDED.weak_foot,
+            skill_moves = EXCLUDED.skill_moves,
+            preferred_foot = EXCLUDED.preferred_foot,
+            height_cm = EXCLUDED.height_cm,
+            weight_kg = EXCLUDED.weight_kg,
+            play_styles = EXCLUDED.play_styles,
             imported_at = now()
         "#,
         &columns.ea_id,
@@ -139,6 +193,14 @@ pub async fn upsert(
         &columns.nation,
         &columns.league,
         &columns.team,
+        &columns.detailed,
+        &columns.goalkeeping,
+        &columns.weak_foot,
+        &columns.skill_moves,
+        &columns.preferred_foot,
+        &columns.height_cm,
+        &columns.weight_kg,
+        &columns.play_styles,
     )
     .execute(executor)
     .await?;

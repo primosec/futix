@@ -143,7 +143,7 @@ pub async fn standings(
     })
 }
 
-async fn pick(
+pub(super) async fn pick(
     pool: &PgPool,
     league_id: Uuid,
     number: Option<i16>,

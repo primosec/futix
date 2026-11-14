@@ -10,10 +10,14 @@ use uuid::Uuid;
 
 use super::{path_id, types::PositionCode};
 use crate::{
-    domain::{attributes::Attributes, roster::RosterPlayer},
+    domain::{
+        attributes::Attributes,
+        card::{Card, DETAILED, Foot, GOALKEEPING},
+        roster::RosterPlayer,
+    },
     error::{AppError, Problem},
     http::session::{Authenticated, JsonBody},
-    services::players,
+    services::players::{self, PlayerCard},
     state::AppState,
 };
 
@@ -171,4 +175,168 @@ pub(super) async fn release(
     )
     .await?;
     Ok(Json(squad.into()))
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = Foot)]
+pub(super) enum FootName {
+    Right,
+    Left,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct CardAttributeResponse {
+    name: &'static str,
+    value: u8,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct CardDetailsResponse {
+    attributes: Vec<CardAttributeResponse>,
+    goalkeeping: Vec<CardAttributeResponse>,
+    #[schema(minimum = 1, maximum = 5)]
+    weak_foot: u8,
+    #[schema(minimum = 1, maximum = 5)]
+    skill_moves: u8,
+    preferred_foot: FootName,
+    height_cm: u16,
+    weight_kg: u16,
+    play_styles: Vec<String>,
+}
+
+impl From<Card> for CardDetailsResponse {
+    fn from(card: Card) -> Self {
+        let named = |names: &[&'static str], values: Vec<u8>| {
+            names
+                .iter()
+                .zip(values)
+                .map(|(name, value)| CardAttributeResponse { name, value })
+                .collect()
+        };
+        Self {
+            attributes: named(&DETAILED, card.detailed),
+            goalkeeping: named(&GOALKEEPING, card.goalkeeping.unwrap_or_default()),
+            weak_foot: card.weak_foot,
+            skill_moves: card.skill_moves,
+            preferred_foot: match card.preferred_foot {
+                Foot::Right => FootName::Right,
+                Foot::Left => FootName::Left,
+            },
+            height_cm: card.height_cm,
+            weight_kg: card.weight_kg,
+            play_styles: card.play_styles,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct BaseOriginResponse {
+    ea_overall: i16,
+    nation: String,
+    league: String,
+    team: String,
+    details: Option<CardDetailsResponse>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct CardClubResponse {
+    id: Uuid,
+    name: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct SeasonStatsResponse {
+    number: i16,
+    appearances: i64,
+    starts: i64,
+    goals: i64,
+    assists: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct PlayerCardResponse {
+    id: Uuid,
+    name: String,
+    age: u8,
+    primary_position: PositionCode,
+    alternative_positions: Vec<PositionCode>,
+    overall: u8,
+    ratings: RatingsResponse,
+    #[schema(maximum = 100)]
+    condition: u8,
+    injured_for: u8,
+    academy: bool,
+    retired: bool,
+    club: Option<CardClubResponse>,
+    base: Option<BaseOriginResponse>,
+    season: Option<SeasonStatsResponse>,
+}
+
+impl From<PlayerCard> for PlayerCardResponse {
+    fn from(card: PlayerCard) -> Self {
+        let player = &card.player;
+        Self {
+            id: card.id,
+            name: player.name().to_owned(),
+            age: player.age(),
+            primary_position: player.positions().primary().into(),
+            alternative_positions: player
+                .positions()
+                .alternatives()
+                .iter()
+                .copied()
+                .map(PositionCode::from)
+                .collect(),
+            overall: player.overall().value(),
+            ratings: RatingsResponse::from(player.attributes()),
+            condition: card.condition,
+            injured_for: card.injured_for,
+            academy: card.academy,
+            retired: card.retired,
+            club: card.club.map(|club| CardClubResponse {
+                id: club.id,
+                name: club.name,
+            }),
+            base: card.base.map(|base| BaseOriginResponse {
+                ea_overall: base.ea_overall,
+                nation: base.nation,
+                league: base.league,
+                team: base.team,
+                details: base.card.map(CardDetailsResponse::from),
+            }),
+            season: card.season.map(|season| SeasonStatsResponse {
+                number: season.number,
+                appearances: season.appearances,
+                starts: season.starts,
+                goals: season.goals,
+                assists: season.assists,
+            }),
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/leagues/{id}/players/{player_id}",
+    operation_id = "get_player",
+    tag = "players",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "League id"),
+        ("player_id" = Uuid, Path, description = "Player id"),
+    ),
+    responses(
+        (status = OK, description = "The player card: the 7 game attributes, condition, current club, the EA base data with every detailed attribute (players from the base only, as imported; they do not evolve) and the numbers of the current season. The ceiling stays hidden", body = PlayerCardResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn show(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+    Path((league_id, player_id)): Path<(String, String)>,
+) -> Result<Json<PlayerCardResponse>, AppError> {
+    let card = players::card(&state.db, &user, path_id(&league_id)?, path_id(&player_id)?).await?;
+    Ok(Json(card.into()))
 }

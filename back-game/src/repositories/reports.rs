@@ -236,3 +236,95 @@ pub async fn player_names(
     .await?;
     Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeasonLine {
+    pub starts: i64,
+    pub substitute: i64,
+    pub goals: i64,
+    pub assists: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScorerRow {
+    pub player_id: Uuid,
+    pub name: String,
+    pub club_id: Option<Uuid>,
+    pub club_name: Option<String>,
+    pub goals: i64,
+    pub assists: i64,
+}
+
+pub async fn season_line(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    season_id: Uuid,
+    player_id: Uuid,
+) -> Result<SeasonLine, sqlx::Error> {
+    sqlx::query_as!(
+        SeasonLine,
+        r#"
+        SELECT
+            (SELECT count(*) FROM match_lineups l JOIN matches m ON m.id = l.match_id
+             WHERE l.league_id = $1 AND m.season_id = $2 AND $3 = ANY(l.starters)) AS "starts!",
+            (SELECT count(*) FROM match_events e JOIN matches m ON m.id = e.match_id
+             WHERE e.league_id = $1 AND m.season_id = $2 AND e.kind = 'substitution'
+               AND e.other_player_id = $3) AS "substitute!",
+            (SELECT count(*) FROM match_events e JOIN matches m ON m.id = e.match_id
+             WHERE e.league_id = $1 AND m.season_id = $2 AND e.kind = 'goal'
+               AND e.player_id = $3) AS "goals!",
+            (SELECT count(*) FROM match_events e JOIN matches m ON m.id = e.match_id
+             WHERE e.league_id = $1 AND m.season_id = $2 AND e.kind = 'goal'
+               AND e.other_player_id = $3) AS "assists!"
+        "#,
+        league_id,
+        season_id,
+        player_id,
+    )
+    .fetch_one(executor)
+    .await
+}
+
+pub async fn scorers(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    season_id: Uuid,
+    competition: &str,
+    division: i16,
+    limit: i64,
+) -> Result<Vec<ScorerRow>, sqlx::Error> {
+    sqlx::query_as!(
+        ScorerRow,
+        r#"
+        WITH goals AS (
+            SELECT e.player_id, e.other_player_id
+            FROM match_events e
+            JOIN matches m ON m.id = e.match_id
+            WHERE e.league_id = $1 AND m.season_id = $2 AND m.competition = $3
+              AND m.division = $4 AND e.kind = 'goal'
+        ),
+        contributions AS (
+            SELECT player_id AS player, 1 AS goal, 0 AS assist FROM goals
+            UNION ALL
+            SELECT other_player_id, 0, 1 FROM goals WHERE other_player_id IS NOT NULL
+        )
+        SELECT
+            p.id AS player_id, p.name, c.id AS "club_id?", c.name AS "club_name?",
+            sum(x.goal)::int8 AS "goals!", sum(x.assist)::int8 AS "assists!"
+        FROM contributions x
+        JOIN players p ON p.id = x.player
+        LEFT JOIN clubs c ON c.id = p.club_id
+        GROUP BY p.id, p.name, c.id, c.name
+        HAVING sum(x.goal) > 0
+        ORDER BY "goals!" DESC, "assists!" DESC, p.name, p.id
+        LIMIT $5
+        "#,
+        league_id,
+        season_id,
+        competition,
+        division,
+        limit,
+    )
+    .fetch_all(executor)
+    .await
+}

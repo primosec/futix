@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            (SELECT count(*) FROM match_lineups l JOIN matches m ON m.id = l.match_id\n             WHERE l.league_id = $1 AND m.season_id = $2 AND $3 = ANY(l.starters)) AS \"starts!\",\n            (SELECT count(*) FROM match_events e JOIN matches m ON m.id = e.match_id\n             WHERE e.league_id = $1 AND m.season_id = $2 AND e.kind = 'substitution'\n               AND e.other_player_id = $3) AS \"substitute!\",\n            (SELECT count(*) FROM match_events e JOIN matches m ON m.id = e.match_id\n             WHERE e.league_id = $1 AND m.season_id = $2 AND e.kind = 'goal'\n               AND e.player_id = $3) AS \"goals!\",\n            (SELECT count(*) FROM match_events e JOIN matches m ON m.id = e.match_id\n             WHERE e.league_id = $1 AND m.season_id = $2 AND e.kind = 'goal'\n               AND e.other_player_id = $3) AS \"assists!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "starts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "substitute!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "goals!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "assists!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "92c8dcde23699ca39a53319faaa09a0ce88a350d747145b568943b6bea105992"
+}

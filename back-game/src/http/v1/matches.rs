@@ -12,7 +12,10 @@ use super::{
     types::{CompetitionName, FormationCode, SideName, TacticCode},
 };
 use crate::{
-    domain::engine::{SubstitutionReason, TeamStats},
+    domain::{
+        economy::Competition,
+        engine::{SubstitutionReason, TeamStats},
+    },
     error::{AppError, Problem},
     http::session::{Authenticated, QueryParams},
     services::{
@@ -508,5 +511,97 @@ pub(super) async fn last(
         reports::last_match(&state.db, &user, path_id(&league_id)?, path_id(&club_id)?).await?;
     Ok(Json(LastMatchResponse {
         last_match: detail.map(MatchDetailResponse::from),
+    }))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(super) struct ScorersQuery {
+    #[param(value_type = Option<i16>, minimum = 1)]
+    season: Option<String>,
+    #[param(value_type = Option<CompetitionName>)]
+    competition: Option<String>,
+    #[param(value_type = Option<i16>, minimum = 1, maximum = 2)]
+    division: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct ScorerResponse {
+    player: MatchPlayerResponse,
+    club: Option<MatchClubResponse>,
+    goals: i64,
+    assists: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(super) struct ScorersResponse {
+    season: Option<SeasonResponse>,
+    scorers: Vec<ScorerResponse>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/leagues/{id}/scorers",
+    operation_id = "list_scorers",
+    tag = "matches",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "League id"), ScorersQuery),
+    responses(
+        (status = OK, description = "Top 20 scorers of a competition in the current season, or in the season number given: the league of a division (the first by default) or the cup, with their assists. Counts the matches played since the match reports exist", body = ScorersResponse),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found", body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "invalid_season, invalid_competition, invalid_division", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn scorers(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+    Path(league_id): Path<String>,
+    QueryParams(query): QueryParams<ScorersQuery>,
+) -> Result<Json<ScorersResponse>, AppError> {
+    let season = season_number(query.season.as_deref())?;
+    let competition = match query.competition.as_deref() {
+        None | Some("league") => Competition::League,
+        Some("cup") => Competition::Cup,
+        Some(_) => return Err(AppError::Unprocessable("invalid_competition")),
+    };
+    let division = query
+        .division
+        .as_deref()
+        .map(|raw| {
+            raw.parse::<i64>()
+                .ok()
+                .and_then(Division::parse)
+                .ok_or(AppError::Unprocessable("invalid_division"))
+        })
+        .transpose()?
+        .map_or(1, Division::number);
+    if competition == Competition::Cup && division != 1 {
+        return Err(AppError::Unprocessable("invalid_division"));
+    }
+    let found = reports::scorers(
+        &state.db,
+        &user,
+        path_id(&league_id)?,
+        season,
+        competition,
+        division,
+    )
+    .await?;
+    Ok(Json(ScorersResponse {
+        season: found.season.map(SeasonResponse::from),
+        scorers: found
+            .scorers
+            .into_iter()
+            .map(|scorer| ScorerResponse {
+                player: scorer.player.into(),
+                club: scorer.club.map(|club| MatchClubResponse {
+                    id: club.id,
+                    name: club.name,
+                }),
+                goals: scorer.goals,
+                assists: scorer.assists,
+            })
+            .collect(),
     }))
 }

@@ -1,0 +1,372 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            p.id, p.name, p.age, p.primary_position, p.alternative_positions,\n            p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa, p.fisico, p.goleiro,\n            p.condition, p.injured_for, p.academy_seasons, p.retired_at IS NOT NULL AS \"retired!\",\n            p.club_id, c.name AS \"club_name?\",\n            cp.ea_overall AS \"ea_overall?\", cp.nation AS \"nation?\", cp.league AS \"ea_league?\",\n            cp.team AS \"ea_team?\", cp.detailed AS \"detailed?\", cp.goalkeeping AS \"goalkeeping?\",\n            cp.weak_foot, cp.skill_moves, cp.preferred_foot, cp.height_cm, cp.weight_kg,\n            cp.play_styles AS \"play_styles?\"\n        FROM players p\n        LEFT JOIN clubs c ON c.id = p.club_id\n        LEFT JOIN catalog_players cp ON cp.id = p.catalog_player_id\n        WHERE p.league_id = $1 AND p.id = $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "age",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "age"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "primary_position",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "primary_position"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "alternative_positions",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "alternative_positions"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "velocidade",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "velocidade"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "finalizacao",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "finalizacao"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "passe",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "passe"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "drible",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "drible"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "defesa",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "defesa"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "fisico",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "fisico"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "goleiro",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "goleiro"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "condition",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "condition"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "injured_for",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "injured_for"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "academy_seasons",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "academy_seasons"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "retired!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "club_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "players",
+            "name": "club_id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "club_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clubs",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "ea_overall?",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "ea_overall"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "nation?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "nation"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "ea_league?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "league"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "ea_team?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "team"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "detailed?",
+        "type_info": "Int2Array",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "detailed"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "goalkeeping?",
+        "type_info": "Int2Array",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "goalkeeping"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "weak_foot",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "weak_foot"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "skill_moves",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "skill_moves"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "preferred_foot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "preferred_foot"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "height_cm",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "height_cm"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "weight_kg",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "weight_kg"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "play_styles?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "play_styles"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "39623078bdaf89b583cbe4f55b8c0c1af14275d2582ce258045e73a6f720d04b"
+}

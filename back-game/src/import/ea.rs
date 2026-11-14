@@ -5,14 +5,17 @@ use serde::Deserialize;
 
 use crate::domain::{
     attributes::Attributes,
+    card::{Card, DETAILED, Foot, GOALKEEPING},
     player::{Player, PlayerError, Positions},
     position::Position,
     rating::Rating,
 };
 
 const OUTFIELD_GOALKEEPING: f64 = 10.0;
+const MIN_STARS: u8 = 1;
+const MAX_STARS: u8 = 5;
 
-pub const REQUIRED_COLUMNS: [&str; 48] = [
+pub const REQUIRED_COLUMNS: [&str; 55] = [
     "Name",
     "OVR",
     "PAC",
@@ -40,6 +43,7 @@ pub const REQUIRED_COLUMNS: [&str; 48] = [
     "Balance",
     "Reactions",
     "Ball Control",
+    "Composure",
     "Interceptions",
     "Heading Accuracy",
     "Def Awareness",
@@ -50,11 +54,17 @@ pub const REQUIRED_COLUMNS: [&str; 48] = [
     "Strength",
     "Aggression",
     "Position",
+    "Weak foot",
+    "Skill moves",
+    "Preferred foot",
+    "Height",
+    "Weight",
     "Alternative positions",
     "Age",
     "Nation",
     "League",
     "Team",
+    "play style",
     "url",
     "GK Diving",
     "GK Handling",
@@ -83,6 +93,8 @@ pub enum RowError {
     MissingGoalkeeping(&'static str),
     #[error("player id not found in the url")]
     MissingId,
+    #[error("{0} is not valid")]
+    InvalidCard(&'static str),
     #[error(transparent)]
     Player(#[from] PlayerError),
 }
@@ -92,6 +104,7 @@ pub struct ImportedPlayer {
     pub ea_id: u32,
     pub ea_overall: Rating,
     pub player: Player,
+    pub card: Card,
     pub nation: String,
     pub league: String,
     pub team: String,
@@ -143,6 +156,18 @@ struct Row {
     volleys: f64,
     #[serde(rename = "Penalties")]
     penalties: f64,
+    #[serde(rename = "Vision")]
+    vision: f64,
+    #[serde(rename = "Crossing")]
+    crossing: f64,
+    #[serde(rename = "Free Kick Accuracy")]
+    free_kick_accuracy: f64,
+    #[serde(rename = "Short Passing")]
+    short_passing: f64,
+    #[serde(rename = "Long Passing")]
+    long_passing: f64,
+    #[serde(rename = "Curve")]
+    curve: f64,
     #[serde(rename = "Dribbling")]
     dribbling: f64,
     #[serde(rename = "Agility")]
@@ -153,6 +178,8 @@ struct Row {
     reactions: f64,
     #[serde(rename = "Ball Control")]
     ball_control: f64,
+    #[serde(rename = "Composure")]
+    composure: f64,
     #[serde(rename = "Interceptions")]
     interceptions: f64,
     #[serde(rename = "Heading Accuracy")]
@@ -173,6 +200,16 @@ struct Row {
     aggression: f64,
     #[serde(rename = "Position")]
     position: String,
+    #[serde(rename = "Weak foot")]
+    weak_foot: u8,
+    #[serde(rename = "Skill moves")]
+    skill_moves: u8,
+    #[serde(rename = "Preferred foot")]
+    preferred_foot: String,
+    #[serde(rename = "Height")]
+    height: String,
+    #[serde(rename = "Weight")]
+    weight: String,
     #[serde(rename = "Alternative positions")]
     alternative_positions: String,
     #[serde(rename = "Age")]
@@ -183,6 +220,8 @@ struct Row {
     league: String,
     #[serde(rename = "Team")]
     team: String,
+    #[serde(rename = "play style")]
+    play_style: String,
     #[serde(rename = "url")]
     url: String,
     #[serde(rename = "GK Diving")]
@@ -297,6 +336,7 @@ fn convert(row: Row) -> Result<ImportedPlayer, RowError> {
     Ok(ImportedPlayer {
         ea_id: ea_id(&row.url)?,
         ea_overall: rating("OVR", row.overall)?,
+        card: card(&row)?,
         player,
         nation: row.nation,
         league: row.league,
@@ -335,6 +375,94 @@ fn goalkeeper_attributes(row: &Row) -> Result<Attributes, RowError> {
             (diving + handling + positioning + reflexes) / 4.0,
         )?,
     })
+}
+
+fn card(row: &Row) -> Result<Card, RowError> {
+    let detailed = [
+        row.acceleration,
+        row.sprint_speed,
+        row.positioning,
+        row.finishing,
+        row.shot_power,
+        row.long_shots,
+        row.volleys,
+        row.penalties,
+        row.vision,
+        row.crossing,
+        row.free_kick_accuracy,
+        row.short_passing,
+        row.long_passing,
+        row.curve,
+        row.dribbling,
+        row.agility,
+        row.balance,
+        row.reactions,
+        row.ball_control,
+        row.composure,
+        row.interceptions,
+        row.heading_accuracy,
+        row.defensive_awareness,
+        row.standing_tackle,
+        row.sliding_tackle,
+        row.jumping,
+        row.stamina,
+        row.strength,
+        row.aggression,
+    ]
+    .into_iter()
+    .zip(DETAILED)
+    .map(|(value, field)| rating(field, value).map(Rating::value))
+    .collect::<Result<Vec<_>, _>>()?;
+    let goalkeeping = match (
+        row.gk_diving,
+        row.gk_handling,
+        row.gk_kicking,
+        row.gk_positioning,
+        row.gk_reflexes,
+    ) {
+        (Some(diving), Some(handling), Some(kicking), Some(positioning), Some(reflexes)) => Some(
+            [diving, handling, kicking, positioning, reflexes]
+                .into_iter()
+                .zip(GOALKEEPING)
+                .map(|(value, field)| rating(field, value).map(Rating::value))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        _ => None,
+    };
+    let preferred_foot = match row.preferred_foot.trim() {
+        "Right" => Foot::Right,
+        "Left" => Foot::Left,
+        _ => return Err(RowError::InvalidCard("Preferred foot")),
+    };
+    let star = |field: &'static str, value: u8| {
+        if (MIN_STARS..=MAX_STARS).contains(&value) {
+            Ok(value)
+        } else {
+            Err(RowError::InvalidCard(field))
+        }
+    };
+    Ok(Card {
+        detailed,
+        goalkeeping,
+        weak_foot: star("Weak foot", row.weak_foot)?,
+        skill_moves: star("Skill moves", row.skill_moves)?,
+        preferred_foot,
+        height_cm: measure("Height", &row.height, "cm")?,
+        weight_kg: measure("Weight", &row.weight, "kg")?,
+        play_styles: row
+            .play_style
+            .split(',')
+            .map(str::trim)
+            .filter(|style| !style.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    })
+}
+
+fn measure(field: &'static str, raw: &str, unit: &str) -> Result<u16, RowError> {
+    raw.split_once(unit)
+        .and_then(|(value, _)| value.trim().parse().ok())
+        .ok_or(RowError::InvalidCard(field))
 }
 
 fn required(field: &'static str, value: Option<f64>) -> Result<f64, RowError> {
@@ -385,7 +513,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{ImportError, REQUIRED_COLUMNS, RowError, read_players};
-    use crate::domain::position::Position;
+    use crate::domain::{card::Foot, position::Position};
 
     type Row = BTreeMap<&'static str, String>;
 
@@ -402,6 +530,12 @@ mod tests {
             ("Nation", "Brazil"),
             ("League", "Liga Teste"),
             ("Team", "Clube Teste"),
+            ("Weak foot", "3"),
+            ("Skill moves", "4"),
+            ("Preferred foot", "Left"),
+            ("Height", "182cm / 6'0"),
+            ("Weight", "75kg / 165lb"),
+            ("play style", "Quick Step+, Finesse Shot"),
             (
                 "url",
                 "https://www.ea.com/games/ea-sports-fc/ratings/player-ratings/jogador-teste/123456",
@@ -481,6 +615,47 @@ mod tests {
         assert_eq!(attributes.fisico.value(), 78);
         assert_eq!(attributes.goleiro.value(), 10);
         assert_eq!(imported.team, "Clube Teste");
+    }
+
+    #[test]
+    fn keeps_the_detailed_attributes_for_the_player_card() {
+        let mut row = base_row();
+        row.insert("Acceleration", "91".to_owned());
+        row.insert("Aggression", "44".to_owned());
+        let report = read_players(csv_of(&[row]).as_bytes()).expect("readable csv");
+        let card = &report.players[0].card;
+        assert_eq!(card.detailed.len(), 29);
+        assert_eq!(card.detailed.first(), Some(&91));
+        assert_eq!(card.detailed.last(), Some(&44));
+        assert_eq!(card.goalkeeping, None);
+        assert_eq!((card.weak_foot, card.skill_moves), (3, 4));
+        assert_eq!(card.preferred_foot, Foot::Left);
+        assert_eq!((card.height_cm, card.weight_kg), (182, 75));
+        assert_eq!(card.play_styles, ["Quick Step+", "Finesse Shot"]);
+
+        let keeper = read_players(csv_of(&[goalkeeper_row()]).as_bytes()).expect("readable csv");
+        assert_eq!(
+            keeper.players[0].card.goalkeeping,
+            Some(vec![80, 82, 70, 84, 86])
+        );
+    }
+
+    #[test]
+    fn rejects_a_card_that_does_not_parse() {
+        for (column, value) in [
+            ("Preferred foot", "Both"),
+            ("Weak foot", "6"),
+            ("Height", "tall"),
+        ] {
+            let mut row = base_row();
+            row.insert(column, value.to_owned());
+            let report = read_players(csv_of(&[row]).as_bytes()).expect("readable csv");
+            assert!(report.players.is_empty(), "{column}");
+            assert!(
+                matches!(report.rejected[0].error, RowError::InvalidCard(_)),
+                "{column}"
+            );
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@ pub mod academy;
 pub mod account;
 pub mod attributes;
 pub mod calendar;
+pub mod card;
 pub mod career;
 pub mod condition;
 pub mod cup;
