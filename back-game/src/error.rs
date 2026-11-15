@@ -8,10 +8,15 @@ use utoipa::ToSchema;
 
 use crate::{
     domain::{
-        account::AccountError, league::LeagueError, market::BidError, matchday::PlanError,
-        roster::ReleaseError,
+        account::AccountError, card::CardError, league::LeagueError, market::BidError,
+        matchday::PlanError, player::PlayerError, roster::ReleaseError,
     },
-    services::{accounts::AccountsError, catalog::CatalogError, leagues::LeaguesError},
+    services::{
+        accounts::AccountsError,
+        catalog::CatalogError,
+        editor::{EditorError, OriginField},
+        leagues::LeaguesError,
+    },
 };
 
 const PROBLEM_JSON: HeaderValue = HeaderValue::from_static("application/problem+json");
@@ -186,6 +191,46 @@ impl From<LeaguesError> for AppError {
 impl From<CatalogError> for AppError {
     fn from(error: CatalogError) -> Self {
         Self::Internal(error.into())
+    }
+}
+
+impl From<CardError> for AppError {
+    fn from(error: CardError) -> Self {
+        Self::Unprocessable(match error {
+            CardError::Detailed => "invalid_detailed_attributes",
+            CardError::Goalkeeping => "invalid_goalkeeping_attributes",
+            CardError::WeakFoot => "invalid_weak_foot",
+            CardError::SkillMoves => "invalid_skill_moves",
+            CardError::Height => "invalid_height",
+            CardError::Weight => "invalid_weight",
+            CardError::PlayStyles => "invalid_play_styles",
+        })
+    }
+}
+
+impl From<EditorError> for AppError {
+    fn from(error: EditorError) -> Self {
+        match error {
+            EditorError::Forbidden => Self::Forbidden,
+            EditorError::NotFound => Self::NotFound,
+            EditorError::InvalidName
+            | EditorError::Player(PlayerError::EmptyName | PlayerError::NameTooLong) => {
+                Self::Unprocessable("invalid_name")
+            }
+            EditorError::Player(PlayerError::InvalidAge(_)) => Self::Unprocessable("invalid_age"),
+            EditorError::InvalidOrigin(OriginField::Nation) => {
+                Self::Unprocessable("invalid_nation")
+            }
+            EditorError::InvalidOrigin(OriginField::League) => {
+                Self::Unprocessable("invalid_league")
+            }
+            EditorError::InvalidOrigin(OriginField::Team) => Self::Unprocessable("invalid_team"),
+            EditorError::InvalidCeiling => Self::Unprocessable("invalid_ceiling"),
+            EditorError::Card(card) => card.into(),
+            EditorError::Imported => Self::Conflict("imported_player"),
+            EditorError::InUse => Self::Conflict("player_in_use"),
+            EditorError::Data(_) | EditorError::Database(_) => Self::Internal(error.into()),
+        }
     }
 }
 

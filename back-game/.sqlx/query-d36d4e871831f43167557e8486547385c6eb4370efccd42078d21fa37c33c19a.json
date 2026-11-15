@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            m.id, m.competition, m.division, m.round, m.slot, m.kickoff_at,\n            m.home_club_id, h.name AS \"home_name?\", m.away_club_id, a.name AS \"away_name?\",\n            m.home_goals, m.away_goals, m.home_penalties, m.away_penalties, m.played_at\n        FROM matches m\n        LEFT JOIN clubs h ON h.id = m.home_club_id\n        LEFT JOIN clubs a ON a.id = m.away_club_id\n        WHERE m.league_id = $1 AND m.id = $2\n        ",
+  "query": "\n        SELECT\n            m.id AS \"id!\", m.competition AS \"competition!\", m.division AS \"division!\",\n            m.round AS \"round!\", m.slot AS \"slot!\", m.kickoff_at AS \"kickoff_at!\",\n            m.home_club_id, h.name AS \"home_name?\", m.away_club_id, a.name AS \"away_name?\",\n            m.home_goals, m.away_goals, m.home_penalties, m.away_penalties, m.played_at\n        FROM matches m\n        LEFT JOIN clubs h ON h.id = m.home_club_id\n        LEFT JOIN clubs a ON a.id = m.away_club_id\n        WHERE m.league_id = $1 AND m.id = $2\n        ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "competition",
+        "name": "competition!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "division",
+        "name": "division!",
         "type_info": "Int2",
         "origin": {
           "Table": {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "round",
+        "name": "round!",
         "type_info": "Int2",
         "origin": {
           "Table": {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "slot",
+        "name": "slot!",
         "type_info": "Int2",
         "origin": {
           "Table": {
@@ -60,7 +60,7 @@
       },
       {
         "ordinal": 5,
-        "name": "kickoff_at",
+        "name": "kickoff_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -176,16 +176,16 @@
       ]
     },
     "nullable": [
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
       true,
       true,
       true,
       true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
       true,
       true,
       true,
@@ -193,5 +193,5 @@
       true
     ]
   },
-  "hash": "409494f515680a95e111756bf219d696b7f2d30ef618244f118d9697baf2c184"
+  "hash": "d36d4e871831f43167557e8486547385c6eb4370efccd42078d21fa37c33c19a"
 }

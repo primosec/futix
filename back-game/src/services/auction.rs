@@ -23,7 +23,6 @@ use crate::{
         },
         matchday::{ABSENT_AFTER_DAYS, AI_FORMATION},
         player::{MAX_AGE, Player, PlayerId},
-        progression::Progress,
         roster::{MAX_SQUAD, Role, Roster, RosterPlayer},
         schedule, setup,
     },
@@ -407,17 +406,18 @@ async fn draw(
         .age
         .saturating_add(league.season_number.saturating_sub(1))
         .min(i16::from(MAX_AGE));
-    let (catalog_id, player) = squads::catalog_player(&row)?;
+    let entry = squads::catalog_player(&row)?;
     let origin = if domestic.contains(&row.league) {
         Origin::Domestic
     } else {
         Origin::Foreign
     };
-    let progress = Progress::rolled_for(&player, rng);
+    let progress = entry.progress(rng);
+    let player = entry.player;
     let mut planned = squads::new_players(
         Uuid::nil(),
         &[squads::PlannedPlayer {
-            catalog_id: Some(catalog_id),
+            catalog_id: Some(entry.id),
             player: player.clone(),
             progress,
         }],

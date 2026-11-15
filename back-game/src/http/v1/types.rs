@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
@@ -106,7 +106,7 @@ impl From<Competition> for CompetitionName {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "UPPERCASE")]
 #[schema(as = Position)]
 pub(super) enum PositionCode {
@@ -122,6 +122,25 @@ pub(super) enum PositionCode {
     Pd,
     Pe,
     Ata,
+}
+
+impl From<PositionCode> for Position {
+    fn from(code: PositionCode) -> Self {
+        match code {
+            PositionCode::Gol => Self::Gol,
+            PositionCode::Ld => Self::Ld,
+            PositionCode::Le => Self::Le,
+            PositionCode::Zag => Self::Zag,
+            PositionCode::Vol => Self::Vol,
+            PositionCode::Mc => Self::Mc,
+            PositionCode::Md => Self::Md,
+            PositionCode::Me => Self::Me,
+            PositionCode::Mei => Self::Mei,
+            PositionCode::Pd => Self::Pd,
+            PositionCode::Pe => Self::Pe,
+            PositionCode::Ata => Self::Ata,
+        }
+    }
 }
 
 impl From<Position> for PositionCode {

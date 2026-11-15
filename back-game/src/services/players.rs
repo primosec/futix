@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     domain::{
-        card::{Card, DETAILED, Foot, GOALKEEPING},
+        card::Card,
         league::LeagueStatus,
         player::{Player, PlayerId},
         roster::{Roster, RosterPlayer},
@@ -28,7 +28,7 @@ pub struct CardClub {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseOrigin {
-    pub ea_overall: i16,
+    pub ea_overall: Option<i16>,
     pub nation: String,
     pub league: String,
     pub team: String,
@@ -106,47 +106,12 @@ pub async fn card(
 }
 
 fn base_origin(base: BaseCard) -> Result<BaseOrigin, DataError> {
-    let ratings = |values: &[i16]| {
-        values
-            .iter()
-            .map(|value| u8::try_from(*value).map_err(|_| DataError::OutOfRange(i64::from(*value))))
-            .collect::<Result<Vec<_>, _>>()
-    };
-    let small =
-        |value: i16| u8::try_from(value).map_err(|_| DataError::OutOfRange(i64::from(value)));
-    let large =
-        |value: i16| u16::try_from(value).map_err(|_| DataError::OutOfRange(i64::from(value)));
-    let card = match (
-        base.weak_foot,
-        base.skill_moves,
-        base.preferred_foot.as_deref().and_then(Foot::from_code),
-        base.height_cm,
-        base.weight_kg,
-    ) {
-        (Some(weak_foot), Some(skill_moves), Some(preferred_foot), Some(height), Some(weight))
-            if base.detailed.len() == DETAILED.len() =>
-        {
-            Some(Card {
-                detailed: ratings(&base.detailed)?,
-                goalkeeping: (base.goalkeeping.len() == GOALKEEPING.len())
-                    .then(|| ratings(&base.goalkeeping))
-                    .transpose()?,
-                weak_foot: small(weak_foot)?,
-                skill_moves: small(skill_moves)?,
-                preferred_foot,
-                height_cm: large(height)?,
-                weight_kg: large(weight)?,
-                play_styles: base.play_styles,
-            })
-        }
-        _ => None,
-    };
     Ok(BaseOrigin {
         ea_overall: base.ea_overall,
         nation: base.nation,
         league: base.league,
         team: base.team,
-        card,
+        card: convert::card(base.card)?,
     })
 }
 

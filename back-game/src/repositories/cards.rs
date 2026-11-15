@@ -22,10 +22,15 @@ pub struct CardRow {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseCard {
-    pub ea_overall: i16,
+    pub ea_overall: Option<i16>,
     pub nation: String,
     pub league: String,
     pub team: String,
+    pub card: StoredCard,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoredCard {
     pub detailed: Vec<i16>,
     pub goalkeeping: Vec<i16>,
     pub weak_foot: Option<i16>,
@@ -44,9 +49,13 @@ pub async fn find(
     let row = sqlx::query!(
         r#"
         SELECT
-            p.id, p.name, p.age, p.primary_position, p.alternative_positions,
-            p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa, p.fisico, p.goleiro,
-            p.condition, p.injured_for, p.academy_seasons, p.retired_at IS NOT NULL AS "retired!",
+            p.id AS "id!", p.name AS "name!", p.age AS "age!",
+            p.primary_position AS "primary_position!",
+            p.alternative_positions AS "alternative_positions!",
+            p.velocidade AS "velocidade!", p.finalizacao AS "finalizacao!", p.passe AS "passe!",
+            p.drible AS "drible!", p.defesa AS "defesa!", p.fisico AS "fisico!",
+            p.goleiro AS "goleiro!", p.condition AS "condition!", p.injured_for AS "injured_for!",
+            p.academy_seasons AS "academy_seasons!", p.retired_at IS NOT NULL AS "retired!",
             p.club_id, c.name AS "club_name?",
             cp.ea_overall AS "ea_overall?", cp.nation AS "nation?", cp.league AS "ea_league?",
             cp.team AS "ea_team?", cp.detailed AS "detailed?", cp.goalkeeping AS "goalkeeping?",
@@ -63,20 +72,22 @@ pub async fn find(
     .fetch_optional(executor)
     .await?;
     Ok(row.map(|row| {
-        let base = match (row.ea_overall, row.nation, row.ea_league, row.ea_team) {
-            (Some(ea_overall), Some(nation), Some(league), Some(team)) => Some(BaseCard {
-                ea_overall,
+        let base = match (row.nation, row.ea_league, row.ea_team) {
+            (Some(nation), Some(league), Some(team)) => Some(BaseCard {
+                ea_overall: row.ea_overall,
                 nation,
                 league,
                 team,
-                detailed: row.detailed.unwrap_or_default(),
-                goalkeeping: row.goalkeeping.unwrap_or_default(),
-                weak_foot: row.weak_foot,
-                skill_moves: row.skill_moves,
-                preferred_foot: row.preferred_foot,
-                height_cm: row.height_cm,
-                weight_kg: row.weight_kg,
-                play_styles: row.play_styles.unwrap_or_default(),
+                card: StoredCard {
+                    detailed: row.detailed.unwrap_or_default(),
+                    goalkeeping: row.goalkeeping.unwrap_or_default(),
+                    weak_foot: row.weak_foot,
+                    skill_moves: row.skill_moves,
+                    preferred_foot: row.preferred_foot,
+                    height_cm: row.height_cm,
+                    weight_kg: row.weight_kg,
+                    play_styles: row.play_styles.unwrap_or_default(),
+                },
             }),
             _ => None,
         };

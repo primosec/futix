@@ -236,7 +236,7 @@ pub async fn catalog_pick(
         SELECT
             cp.id, cp.name, cp.age, cp.primary_position, cp.alternative_positions,
             cp.velocidade, cp.finalizacao, cp.passe, cp.drible, cp.defesa, cp.fisico, cp.goleiro,
-            cp.league, cp.team
+            cp.league, cp.team, cp.ceiling
         FROM catalog_players cp
         WHERE cp.overall BETWEEN $2 AND $3
           AND NOT EXISTS (
@@ -270,6 +270,7 @@ pub async fn catalog_pick(
         },
         league: row.league,
         team: row.team,
+        ceiling: row.ceiling,
     }))
 }
 

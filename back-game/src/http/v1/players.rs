@@ -177,12 +177,21 @@ pub(super) async fn release(
     Ok(Json(squad.into()))
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 #[schema(as = Foot)]
 pub(super) enum FootName {
     Right,
     Left,
+}
+
+impl From<FootName> for Foot {
+    fn from(foot: FootName) -> Self {
+        match foot {
+            FootName::Right => Self::Right,
+            FootName::Left => Self::Left,
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -232,7 +241,7 @@ impl From<Card> for CardDetailsResponse {
 
 #[derive(Serialize, ToSchema)]
 pub(super) struct BaseOriginResponse {
-    ea_overall: i16,
+    ea_overall: Option<i16>,
     nation: String,
     league: String,
     team: String,

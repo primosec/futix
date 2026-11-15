@@ -22,6 +22,7 @@ pub const SESSION_SCHEME: &str = "session";
         (name = "auth", description = "Registration by invite, login and session"),
         (name = "invites", description = "Invites created by administrators"),
         (name = "catalog", description = "Leagues and teams of the player catalog"),
+        (name = "editor", description = "Player editor of the administrators: search, create and change catalog players, the ceiling included; leagues keep the copies they already have"),
         (name = "leagues", description = "Leagues, membership and the preparation week; after each season the server turns it into the next preparation"),
         (name = "matches", description = "Season fixtures, drawn when each preparation starts, results and standings of the current or a past season"),
         (name = "titles", description = "Champions of each season and the trophy gallery of each coach"),

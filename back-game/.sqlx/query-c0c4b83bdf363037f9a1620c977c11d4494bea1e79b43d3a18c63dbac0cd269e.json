@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO catalog_players (\n            name, age, primary_position, alternative_positions,\n            velocidade, finalizacao, passe, drible, defesa, fisico, goleiro, overall,\n            nation, league, team, ceiling,\n            detailed, goalkeeping, weak_foot, skill_moves, preferred_foot, height_cm, weight_kg,\n            play_styles, edited_at, edited_by\n        )\n        VALUES (\n            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,\n            $17, $18, $19, $20, $21, $22, $23, $24, $25, $26\n        )\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int2",
+        "Text",
+        "TextArray",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Text",
+        "Text",
+        "Text",
+        "Int2",
+        "Int2Array",
+        "Int2Array",
+        "Int2",
+        "Int2",
+        "Text",
+        "Int2",
+        "Int2",
+        "TextArray",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c0c4b83bdf363037f9a1620c977c11d4494bea1e79b43d3a18c63dbac0cd269e"
+}

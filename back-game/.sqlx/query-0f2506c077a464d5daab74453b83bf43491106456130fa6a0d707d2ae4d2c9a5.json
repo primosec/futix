@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE catalog_players SET\n            name = $2, age = $3, primary_position = $4, alternative_positions = $5,\n            velocidade = $6, finalizacao = $7, passe = $8, drible = $9, defesa = $10,\n            fisico = $11, goleiro = $12, overall = $13,\n            nation = $14, league = $15, team = $16, ceiling = $17,\n            detailed = $18, goalkeeping = $19, weak_foot = $20, skill_moves = $21,\n            preferred_foot = $22, height_cm = $23, weight_kg = $24, play_styles = $25,\n            edited_at = $26, edited_by = $27\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int2",
+        "Text",
+        "TextArray",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Int2",
+        "Text",
+        "Text",
+        "Text",
+        "Int2",
+        "Int2Array",
+        "Int2Array",
+        "Int2",
+        "Int2",
+        "Text",
+        "Int2",
+        "Int2",
+        "TextArray",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f2506c077a464d5daab74453b83bf43491106456130fa6a0d707d2ae4d2c9a5"
+}

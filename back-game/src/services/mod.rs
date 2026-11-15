@@ -3,6 +3,7 @@ pub mod auction;
 pub mod catalog;
 pub mod clubs;
 pub mod convert;
+pub mod editor;
 pub mod finances;
 pub mod friendlies;
 pub mod leagues;

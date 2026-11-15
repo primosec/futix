@@ -8,14 +8,14 @@ use uuid::Uuid;
 use super::{
     accounts::CurrentUser,
     convert::DataError,
-    squads::{self, PlannedPlayer},
+    squads::{self, CatalogPick, PlannedPlayer},
 };
 use crate::{
     domain::{
         league::{ClubMode, LeagueCode, LeagueError, LeagueName, LeagueStatus},
         market::BidError,
         matchday::PlanError,
-        player::{Player, PlayerError},
+        player::PlayerError,
         roster::ReleaseError,
         setup::{self, Candidate, DIVISION_CLUBS},
     },
@@ -31,7 +31,7 @@ use crate::{
 pub const MAX_MEMBERS: i64 = 40;
 const CODE_ATTEMPTS: usize = 5;
 
-type CatalogSquad = Vec<(Uuid, Player)>;
+type CatalogSquad = Vec<CatalogPick>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LeaguesError {
@@ -231,7 +231,7 @@ fn plan_world(
                 .filter(|((name, _), _)| name == league)
                 .map(|((_, team), squad)| Candidate {
                     name: team.clone(),
-                    strength: squads::strength(squad.iter().map(|(_, player)| player)),
+                    strength: squads::strength(squad.iter().map(|pick| &pick.player)),
                 })
                 .collect()
         })

@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, name, age, primary_position, overall, nation, league, team,\n            ea_id IS NULL AS \"created!\", edited_at IS NOT NULL AS \"edited!\",\n            count(*) OVER () AS \"total!\"\n        FROM catalog_players\n        WHERE ($1::text IS NULL OR strpos(lower(name), lower($1)) > 0)\n          AND ($2::text IS NULL OR league = $2)\n          AND ($3::text IS NULL OR team = $3)\n        ORDER BY name, id\n        LIMIT $4 OFFSET $5\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "age",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "age"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "primary_position",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "primary_position"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "overall",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "overall"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "nation",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "nation"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "league",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "league"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "team",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "team"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "edited!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "27556919edcdf2c9829a2cf0b628d9115334f0aab254456c92746534d99cb13f"
+}

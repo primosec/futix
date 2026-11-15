@@ -41,6 +41,7 @@ pub struct CatalogPlayerRow {
     pub ratings: Ratings,
     pub league: String,
     pub team: String,
+    pub ceiling: Option<i16>,
 }
 
 #[derive(Debug, Default)]
@@ -175,6 +176,7 @@ pub async fn upsert(
             weight_kg = EXCLUDED.weight_kg,
             play_styles = EXCLUDED.play_styles,
             imported_at = now()
+        WHERE catalog_players.edited_at IS NULL
         "#,
         &columns.ea_id,
         &columns.name,
@@ -216,7 +218,7 @@ pub async fn players_in_leagues(
         SELECT
             id, name, age, primary_position, alternative_positions,
             velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
-            league, team
+            league, team, ceiling
         FROM catalog_players
         WHERE league = ANY($1)
         ORDER BY league, team, id
@@ -244,6 +246,7 @@ pub async fn players_in_leagues(
             },
             league: row.league,
             team: row.team,
+            ceiling: row.ceiling,
         })
         .collect())
 }
@@ -258,7 +261,7 @@ pub async fn team_squad(
         SELECT
             id, name, age, primary_position, alternative_positions,
             velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,
-            league, team
+            league, team, ceiling
         FROM catalog_players
         WHERE league = $1 AND team = $2
         ORDER BY id
@@ -287,6 +290,7 @@ pub async fn team_squad(
             },
             league: row.league,
             team: row.team,
+            ceiling: row.ceiling,
         })
         .collect())
 }

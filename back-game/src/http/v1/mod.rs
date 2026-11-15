@@ -2,6 +2,7 @@ mod auction;
 mod auth;
 mod catalog;
 mod clubs;
+mod editor;
 mod finances;
 mod friendlies;
 mod invites;
@@ -28,6 +29,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(invites::create))
         .routes(routes!(catalog::leagues))
         .routes(routes!(catalog::teams))
+        .routes(routes!(editor::search, editor::create))
+        .routes(routes!(editor::show, editor::update, editor::delete))
         .routes(routes!(leagues::list, leagues::create))
         .routes(routes!(leagues::join))
         .routes(routes!(leagues::show))

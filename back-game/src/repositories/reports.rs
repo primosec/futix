@@ -119,7 +119,8 @@ pub async fn find_match(
         MatchRow,
         r#"
         SELECT
-            m.id, m.competition, m.division, m.round, m.slot, m.kickoff_at,
+            m.id AS "id!", m.competition AS "competition!", m.division AS "division!",
+            m.round AS "round!", m.slot AS "slot!", m.kickoff_at AS "kickoff_at!",
             m.home_club_id, h.name AS "home_name?", m.away_club_id, a.name AS "away_name?",
             m.home_goals, m.away_goals, m.home_penalties, m.away_penalties, m.played_at
         FROM matches m

@@ -100,8 +100,11 @@ pub async fn teams(pool: &PgPool, league: &str) -> Result<Vec<CatalogTeam>, Cata
     let rows = catalog::players_in_leagues(pool, &[league.to_owned()]).await?;
     let mut by_team: BTreeMap<String, Vec<Player>> = BTreeMap::new();
     for row in &rows {
-        let (_, player) = squads::catalog_player(row)?;
-        by_team.entry(row.team.clone()).or_default().push(player);
+        let pick = squads::catalog_player(row)?;
+        by_team
+            .entry(row.team.clone())
+            .or_default()
+            .push(pick.player);
     }
     let mut teams: Vec<CatalogTeam> = by_team
         .into_iter()

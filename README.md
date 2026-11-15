@@ -51,6 +51,8 @@ A API sobe em `http://127.0.0.1:8080`:
 | `POST /v1/invites` | Cria um convite (só administrador) |
 | `GET /v1/catalog/leagues` | Ligas da base, com quantos clubes faltam em cada divisão se ela for a liga de origem |
 | `GET /v1/catalog/leagues/{league}/teams` | Times de uma liga da base, do mais forte para o mais fraco |
+| `GET /v1/editor/players`, `POST /v1/editor/players` | Editor de jogadores (só administrador): busca no catálogo por parte do nome, liga e time (`limit` até 100, `offset`); cria um jogador do zero, com teto opcional e ficha opcional |
+| `GET /v1/editor/players/{player_id}`, `PUT`, `DELETE` | Um jogador do catálogo com o teto e quantas ligas já têm cópia; troca todos os dados de uma vez; exclui só o criado no editor que nenhuma liga copiou |
 | `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga (nome, modo `real` ou `base` e liga de origem) com Série A e Série B de 20 clubes e devolve o código |
 | `POST /v1/leagues/join` | Entra numa liga pelo código |
 | `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o número da temporada, o início da preparação e a segunda da estreia |
@@ -128,7 +130,7 @@ Dentro de `back-game/`, com o arquivo da EA em `players/`:
 cargo run --release --bin import_ea -- ..\players\male_players.csv --save
 ```
 
-Converte os jogadores para o modelo do jogo, mostra por posição a diferença entre o overall calculado e o da EA e, com `--save`, grava o catálogo no banco, com os dados da ficha (atributos detalhados, goleiro, pé, altura, peso e estilos). Sem `--save`, só confere. Pode rodar de novo: atualiza os jogadores pelo ID da EA, sem duplicar. O catálogo precisa estar no banco para criar ligas.
+Converte os jogadores para o modelo do jogo, mostra por posição a diferença entre o overall calculado e o da EA e, com `--save`, grava o catálogo no banco, com os dados da ficha (atributos detalhados, goleiro, pé, altura, peso e estilos). Sem `--save`, só confere. Pode rodar de novo: atualiza os jogadores pelo ID da EA, sem duplicar, e não mexe nos que o administrador editou. O catálogo precisa estar no banco para criar ligas.
 
 ## Simular temporadas
 

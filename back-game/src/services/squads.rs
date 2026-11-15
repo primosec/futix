@@ -8,6 +8,7 @@ use crate::{
         formation::Formation,
         player::{Player, PlayerError},
         progression::Progress,
+        rating::Rating,
         roster::MIN_SQUAD,
         setup,
     },
@@ -27,7 +28,23 @@ pub fn rng() -> Result<ChaCha8Rng, SecurityError> {
     Ok(ChaCha8Rng::from_seed(security::random_bytes()?))
 }
 
-pub fn catalog_player(row: &CatalogPlayerRow) -> Result<(Uuid, Player), DataError> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogPick {
+    pub id: Uuid,
+    pub player: Player,
+    pub ceiling: Option<Rating>,
+}
+
+impl CatalogPick {
+    pub fn progress(&self, rng: &mut ChaCha8Rng) -> Progress {
+        self.ceiling.map_or_else(
+            || Progress::rolled_for(&self.player, rng),
+            |ceiling| Progress::new(ceiling.max(self.player.overall())),
+        )
+    }
+}
+
+pub fn catalog_player(row: &CatalogPlayerRow) -> Result<CatalogPick, DataError> {
     let player = convert::player(
         &row.name,
         row.age,
@@ -35,20 +52,33 @@ pub fn catalog_player(row: &CatalogPlayerRow) -> Result<(Uuid, Player), DataErro
         &row.alternative_positions,
         row.ratings,
     )?;
-    Ok((row.id, player))
+    let ceiling = row
+        .ceiling
+        .map(|ceiling| {
+            u8::try_from(ceiling)
+                .ok()
+                .and_then(|value| Rating::new(value).ok())
+                .ok_or(DataError::OutOfRange(i64::from(ceiling)))
+        })
+        .transpose()?;
+    Ok(CatalogPick {
+        id: row.id,
+        player,
+        ceiling,
+    })
 }
 
 pub fn real(
-    squad: Vec<(Uuid, Player)>,
+    squad: Vec<CatalogPick>,
     rng: &mut ChaCha8Rng,
 ) -> Result<Vec<PlannedPlayer>, PlayerError> {
-    let existing: Vec<Player> = squad.iter().map(|(_, player)| player.clone()).collect();
+    let existing: Vec<Player> = squad.iter().map(|pick| pick.player.clone()).collect();
     let mut planned: Vec<PlannedPlayer> = squad
         .into_iter()
-        .map(|(catalog_id, player)| PlannedPlayer {
-            progress: Progress::rolled_for(&player, rng),
-            catalog_id: Some(catalog_id),
-            player,
+        .map(|pick| PlannedPlayer {
+            progress: pick.progress(rng),
+            catalog_id: Some(pick.id),
+            player: pick.player,
         })
         .collect();
     for (player, progress) in setup::call_ups(&existing, MIN_SQUAD, SETUP_FORMATION, rng)? {
@@ -105,4 +135,48 @@ pub fn average_strength<'a>(players: impl IntoIterator<Item = &'a Player>) -> f6
     let total = strength(players);
     let players = u32::try_from(STRENGTH_PLAYERS).unwrap_or(1);
     (f64::from(total) / f64::from(players) * 10.0).round() / 10.0
+}
+
+#[cfg(test)]
+mod tests {
+    use rand::{SeedableRng, rngs::ChaCha8Rng};
+    use uuid::Uuid;
+
+    use super::CatalogPick;
+    use crate::domain::{
+        attributes::Attributes,
+        player::{Player, Positions},
+        position::Position,
+        rating::Rating,
+    };
+
+    fn pick(ceiling: Option<u8>) -> CatalogPick {
+        let rating = Rating::new(70).expect("valid rating");
+        let attributes = Attributes {
+            velocidade: rating,
+            finalizacao: rating,
+            passe: rating,
+            drible: rating,
+            defesa: rating,
+            fisico: rating,
+            goleiro: Rating::new(10).expect("valid rating"),
+        };
+        CatalogPick {
+            id: Uuid::nil(),
+            player: Player::new("Teste", Positions::new(Position::Ata, []), attributes, 20)
+                .expect("valid player"),
+            ceiling: ceiling.map(|value| Rating::new(value).expect("valid rating")),
+        }
+    }
+
+    #[test]
+    fn the_ceiling_set_in_the_editor_replaces_the_draw() {
+        let mut rng = ChaCha8Rng::seed_from_u64(7);
+        assert_eq!(pick(Some(93)).progress(&mut rng).ceiling().value(), 93);
+        assert_eq!(pick(Some(60)).progress(&mut rng).ceiling().value(), 70);
+        for _ in 0..50 {
+            let drawn = pick(None).progress(&mut rng).ceiling().value();
+            assert!((74..=80).contains(&drawn), "{drawn}");
+        }
+    }
 }

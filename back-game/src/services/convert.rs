@@ -3,6 +3,7 @@ use uuid::Uuid;
 use crate::{
     domain::{
         attributes::Attributes,
+        card::{Card, DETAILED, Foot, GOALKEEPING},
         condition::Condition,
         matchday::{self, LineupPlan, PlanError},
         player::{Player, PlayerError, PlayerId, Positions},
@@ -14,6 +15,7 @@ use crate::{
     },
     repositories::{
         Ratings,
+        cards::StoredCard,
         lineups::{LineupRow, OrderRow},
         world::{PlayerRow, PlayerUpdate},
     },
@@ -161,7 +163,65 @@ pub fn position_codes(player: &Player) -> (String, Vec<String>) {
     )
 }
 
-fn position(code: &str) -> Result<Position, DataError> {
+pub fn card(stored: StoredCard) -> Result<Option<Card>, DataError> {
+    let values = |values: &[i16]| {
+        values
+            .iter()
+            .map(|value| small::<u8>(*value))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let (
+        Some(weak_foot),
+        Some(skill_moves),
+        Some(preferred_foot),
+        Some(height_cm),
+        Some(weight_kg),
+    ) = (
+        stored.weak_foot,
+        stored.skill_moves,
+        stored.preferred_foot.as_deref().and_then(Foot::from_code),
+        stored.height_cm,
+        stored.weight_kg,
+    )
+    else {
+        return Ok(None);
+    };
+    if stored.detailed.len() != DETAILED.len() {
+        return Ok(None);
+    }
+    Ok(Some(Card {
+        detailed: values(&stored.detailed)?,
+        goalkeeping: (stored.goalkeeping.len() == GOALKEEPING.len())
+            .then(|| values(&stored.goalkeeping))
+            .transpose()?,
+        weak_foot: small(weak_foot)?,
+        skill_moves: small(skill_moves)?,
+        preferred_foot,
+        height_cm: small(height_cm)?,
+        weight_kg: small(weight_kg)?,
+        play_styles: stored.play_styles,
+    }))
+}
+
+#[must_use]
+pub fn stored_card(card: Option<&Card>) -> StoredCard {
+    let Some(card) = card else {
+        return StoredCard::default();
+    };
+    let values = |values: &[u8]| values.iter().copied().map(i16::from).collect();
+    StoredCard {
+        detailed: values(&card.detailed),
+        goalkeeping: card.goalkeeping.as_deref().map_or_else(Vec::new, values),
+        weak_foot: Some(i16::from(card.weak_foot)),
+        skill_moves: Some(i16::from(card.skill_moves)),
+        preferred_foot: Some(card.preferred_foot.code().to_owned()),
+        height_cm: i16::try_from(card.height_cm).ok(),
+        weight_kg: i16::try_from(card.weight_kg).ok(),
+        play_styles: card.play_styles.clone(),
+    }
+}
+
+pub fn position(code: &str) -> Result<Position, DataError> {
     Position::from_code(code).ok_or_else(|| DataError::UnknownPosition(code.to_owned()))
 }
 

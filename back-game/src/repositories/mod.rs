@@ -1,6 +1,7 @@
 pub mod auction;
 pub mod cards;
 pub mod catalog;
+pub mod editor;
 pub mod friendlies;
 pub mod invites;
 pub mod leagues;

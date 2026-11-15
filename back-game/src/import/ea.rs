@@ -12,8 +12,6 @@ use crate::domain::{
 };
 
 const OUTFIELD_GOALKEEPING: f64 = 10.0;
-const MIN_STARS: u8 = 1;
-const MAX_STARS: u8 = 5;
 
 pub const REQUIRED_COLUMNS: [&str; 55] = [
     "Name",
@@ -434,18 +432,11 @@ fn card(row: &Row) -> Result<Card, RowError> {
         "Left" => Foot::Left,
         _ => return Err(RowError::InvalidCard("Preferred foot")),
     };
-    let star = |field: &'static str, value: u8| {
-        if (MIN_STARS..=MAX_STARS).contains(&value) {
-            Ok(value)
-        } else {
-            Err(RowError::InvalidCard(field))
-        }
-    };
-    Ok(Card {
+    let card = Card {
         detailed,
         goalkeeping,
-        weak_foot: star("Weak foot", row.weak_foot)?,
-        skill_moves: star("Skill moves", row.skill_moves)?,
+        weak_foot: row.weak_foot,
+        skill_moves: row.skill_moves,
         preferred_foot,
         height_cm: measure("Height", &row.height, "cm")?,
         weight_kg: measure("Weight", &row.weight, "kg")?,
@@ -456,7 +447,10 @@ fn card(row: &Row) -> Result<Card, RowError> {
             .filter(|style| !style.is_empty())
             .map(str::to_owned)
             .collect(),
-    })
+    };
+    card.validate()
+        .map_err(|error| RowError::InvalidCard(error.field()))?;
+    Ok(card)
 }
 
 fn measure(field: &'static str, raw: &str, unit: &str) -> Result<u16, RowError> {

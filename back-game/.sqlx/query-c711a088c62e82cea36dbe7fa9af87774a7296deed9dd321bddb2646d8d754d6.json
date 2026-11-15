@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            cp.id, cp.name, cp.age, cp.primary_position, cp.alternative_positions,\n            cp.velocidade, cp.finalizacao, cp.passe, cp.drible, cp.defesa, cp.fisico, cp.goleiro,\n            cp.league, cp.team\n        FROM catalog_players cp\n        WHERE cp.overall BETWEEN $2 AND $3\n          AND NOT EXISTS (\n              SELECT 1 FROM players p WHERE p.league_id = $1 AND p.catalog_player_id = cp.id\n          )\n        ORDER BY cp.id\n        OFFSET $4\n        LIMIT 1\n        ",
+  "query": "\n        SELECT\n            cp.id, cp.name, cp.age, cp.primary_position, cp.alternative_positions,\n            cp.velocidade, cp.finalizacao, cp.passe, cp.drible, cp.defesa, cp.fisico, cp.goleiro,\n            cp.league, cp.team, cp.ceiling\n        FROM catalog_players cp\n        WHERE cp.overall BETWEEN $2 AND $3\n          AND NOT EXISTS (\n              SELECT 1 FROM players p WHERE p.league_id = $1 AND p.catalog_player_id = cp.id\n          )\n        ORDER BY cp.id\n        OFFSET $4\n        LIMIT 1\n        ",
   "describe": {
     "columns": [
       {
@@ -156,6 +156,17 @@
             "name": "team"
           }
         }
+      },
+      {
+        "ordinal": 14,
+        "name": "ceiling",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog_players",
+            "name": "ceiling"
+          }
+        }
       }
     ],
     "parameters": {
@@ -180,8 +191,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "bc7f212bec7b630dcf0c53a31b776105168c155cce8274b18867935ec56ecfaa"
+  "hash": "c711a088c62e82cea36dbe7fa9af87774a7296deed9dd321bddb2646d8d754d6"
 }

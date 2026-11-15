@@ -294,6 +294,392 @@
         ]
       }
     },
+    "/v1/editor/players": {
+      "get": {
+        "tags": [
+          "editor"
+        ],
+        "operationId": "search_catalog_players",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "league",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "maximum": 100000,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog players by name, with the total that match; the name matches any part, ignoring case, and league and team match exactly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorSearchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only administrators use the editor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_limit, invalid_offset",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "editor"
+        ],
+        "operationId": "create_catalog_player",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorPlayerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The player created in the catalog, without an EA id; the overall comes from the attributes and the position. Leagues created from now on can use it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorPlayerResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only administrators use the editor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_name, invalid_age, invalid_rating, invalid_nation, invalid_league, invalid_team, invalid_ceiling, invalid_detailed_attributes, invalid_goalkeeping_attributes, invalid_weak_foot, invalid_skill_moves, invalid_height, invalid_weight, invalid_play_styles, invalid_request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/editor/players/{player_id}": {
+      "get": {
+        "tags": [
+          "editor"
+        ],
+        "operationId": "get_catalog_player",
+        "parameters": [
+          {
+            "name": "player_id",
+            "in": "path",
+            "description": "Catalog player id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everything the editor changes, the ceiling included, and how many leagues already have a copy of the player",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorPlayerResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only administrators use the editor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "editor"
+        ],
+        "operationId": "update_catalog_player",
+        "parameters": [
+          {
+            "name": "player_id",
+            "in": "path",
+            "description": "Catalog player id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorPlayerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The player after the change. Imported players keep their EA id and EA overall, and a new import no longer overwrites them. Leagues that already have a copy keep their own",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorPlayerResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only administrators use the editor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_name, invalid_age, invalid_rating, invalid_nation, invalid_league, invalid_team, invalid_ceiling, invalid_detailed_attributes, invalid_goalkeeping_attributes, invalid_weak_foot, invalid_skill_moves, invalid_height, invalid_weight, invalid_play_styles, invalid_request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "editor"
+        ],
+        "operationId": "delete_catalog_player",
+        "parameters": [
+          {
+            "name": "player_id",
+            "in": "path",
+            "description": "Catalog player id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The player created in the editor was removed from the catalog"
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: only administrators use the editor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "imported_player: players from the EA base are edited, not removed; player_in_use: a league already has a copy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/invites": {
       "post": {
         "tags": [
@@ -3058,14 +3444,16 @@
       "BaseOriginResponse": {
         "type": "object",
         "required": [
-          "ea_overall",
           "nation",
           "league",
           "team"
         ],
         "properties": {
           "ea_overall": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32"
           },
           "nation": {
@@ -3103,6 +3491,25 @@
         },
         "additionalProperties": false
       },
+      "CardAttributeRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "CardAttributeResponse": {
         "type": "object",
         "required": [
@@ -3135,6 +3542,69 @@
             "type": "string"
           }
         }
+      },
+      "CardDetailsRequest": {
+        "type": "object",
+        "required": [
+          "attributes",
+          "weak_foot",
+          "skill_moves",
+          "preferred_foot",
+          "height_cm",
+          "weight_kg"
+        ],
+        "properties": {
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAttributeRequest"
+            },
+            "maxItems": 29,
+            "minItems": 29
+          },
+          "goalkeeping": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAttributeRequest"
+            },
+            "maxItems": 5
+          },
+          "weak_foot": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1
+          },
+          "skill_moves": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1
+          },
+          "preferred_foot": {
+            "$ref": "#/components/schemas/Foot"
+          },
+          "height_cm": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 230,
+            "minimum": 140
+          },
+          "weight_kg": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 150,
+            "minimum": 40
+          },
+          "play_styles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          }
+        },
+        "additionalProperties": false
       },
       "CardDetailsResponse": {
         "type": "object",
@@ -3312,6 +3782,253 @@
             "items": {
               "$ref": "#/components/schemas/StandingResponse"
             }
+          }
+        }
+      },
+      "EditorPlayerRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "age",
+          "primary_position",
+          "ratings",
+          "nation",
+          "league",
+          "team"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "age": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 50,
+            "minimum": 15
+          },
+          "primary_position": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "alternative_positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "maxItems": 11
+          },
+          "ratings": {
+            "$ref": "#/components/schemas/RatingsRequest"
+          },
+          "nation": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "league": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "team": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "ceiling": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          },
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardDetailsRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EditorPlayerResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "created",
+          "name",
+          "age",
+          "primary_position",
+          "alternative_positions",
+          "overall",
+          "ratings",
+          "nation",
+          "league",
+          "team",
+          "leagues"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ea_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "primary_position": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "alternative_positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            }
+          },
+          "overall": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ratings": {
+            "$ref": "#/components/schemas/RatingsResponse"
+          },
+          "ea_overall": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "nation": {
+            "type": "string"
+          },
+          "league": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
+          "ceiling": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardDetailsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "leagues": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "EditorSearchResponse": {
+        "type": "object",
+        "required": [
+          "total",
+          "players"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "players": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditorSummaryResponse"
+            }
+          }
+        }
+      },
+      "EditorSummaryResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "age",
+          "primary_position",
+          "overall",
+          "nation",
+          "league",
+          "team",
+          "created",
+          "edited"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "primary_position": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "overall": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "nation": {
+            "type": "string"
+          },
+          "league": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "edited": {
+            "type": "boolean"
           }
         }
       },
@@ -4790,6 +5507,63 @@
           }
         }
       },
+      "RatingsRequest": {
+        "type": "object",
+        "required": [
+          "velocidade",
+          "finalizacao",
+          "passe",
+          "drible",
+          "defesa",
+          "fisico",
+          "goleiro"
+        ],
+        "properties": {
+          "velocidade": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          },
+          "finalizacao": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          },
+          "passe": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          },
+          "drible": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          },
+          "defesa": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          },
+          "fisico": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          },
+          "goleiro": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 99,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "RatingsResponse": {
         "type": "object",
         "required": [
@@ -5571,6 +6345,10 @@
     {
       "name": "catalog",
       "description": "Leagues and teams of the player catalog"
+    },
+    {
+      "name": "editor",
+      "description": "Player editor of the administrators: search, create and change catalog players, the ceiling included; leagues keep the copies they already have"
     },
     {
       "name": "leagues",
