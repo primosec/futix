@@ -66,7 +66,16 @@ impl Pyramid {
     }
 }
 
-pub const PYRAMIDS: [Pyramid; 5] = [
+pub const BRASILEIRAO_A: &str = "Brasileirão Série A";
+pub const BRASILEIRAO_B: &str = "Brasileirão Série B";
+pub const BRASILEIRAO_C: &str = "Brasileirão Série C";
+
+pub const PYRAMIDS: [Pyramid; 6] = [
+    Pyramid {
+        first: BRASILEIRAO_A,
+        second: BRASILEIRAO_B,
+        third: Some(BRASILEIRAO_C),
+    },
     Pyramid {
         first: "Premier League",
         second: "EFL Championship",

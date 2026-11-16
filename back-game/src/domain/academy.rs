@@ -163,7 +163,7 @@ pub fn generate(
         goleiro: roll(AttributeKind::Goleiro),
     };
 
-    let name = name(rng);
+    let name = random_name(rng);
     let mut player = Player::new(&name, Positions::new(position, []), attributes, age)?;
     for _ in 0..MAX_ADJUSTMENTS {
         let current = player.overall();
@@ -219,7 +219,7 @@ fn roll_attribute(
     Rating::saturating(u32::try_from(value.max(LOWEST_ROLL)).unwrap_or(u32::from(Rating::MIN)))
 }
 
-fn name(rng: &mut impl Rng) -> String {
+pub fn random_name(rng: &mut impl Rng) -> String {
     let first = FIRST_NAMES.choose(rng).copied().unwrap_or("Jogador");
     let last = SURNAMES.choose(rng).copied().unwrap_or("da Base");
     format!("{first} {last}")

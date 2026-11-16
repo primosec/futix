@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT league, team\n        FROM catalog_teams\n        WHERE $1::text[] IS NULL OR league = ANY($1)\n        ORDER BY league, team\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "league",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_teams",
+            "name": "league"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "team",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_teams",
+            "name": "team"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "371fbb32ce7a2ccd6423cbd4e4b69602247ec72c526c6e14eb7dbb4bf845cbda"
+}

@@ -91,6 +91,20 @@ pub fn real(
     Ok(planned)
 }
 
+pub fn for_team(
+    squad: Vec<CatalogPick>,
+    rng: &mut ChaCha8Rng,
+) -> Result<Vec<PlannedPlayer>, PlayerError> {
+    if squad.is_empty() {
+        let generated = setup::base_squads(1, rng)?
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        return Ok(base(generated));
+    }
+    real(squad, rng)
+}
+
 #[must_use]
 pub fn base(squad: Vec<(Player, Progress)>) -> Vec<PlannedPlayer> {
     squad

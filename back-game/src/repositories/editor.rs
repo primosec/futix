@@ -188,11 +188,11 @@ pub async fn insert(
             velocidade, finalizacao, passe, drible, defesa, fisico, goleiro, overall,
             nation, league, team, ceiling,
             detailed, goalkeeping, weak_foot, skill_moves, preferred_foot, height_cm, weight_kg,
-            play_styles, edited_at, edited_by
+            play_styles, edited_at, edited_by, source
         )
         VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-            $17, $18, $19, $20, $21, $22, $23, $24, $25, $26
+            $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, 'editor'
         )
         RETURNING id
         "#,

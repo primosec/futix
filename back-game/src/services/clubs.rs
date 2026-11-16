@@ -256,7 +256,7 @@ async fn plan_squad(
     source: &TeamRef,
 ) -> Result<Vec<PlannedPlayer>, LeaguesError> {
     let rows = catalog::team_squad(pool, &source.league, &source.team).await?;
-    if rows.is_empty() {
+    if rows.is_empty() && !catalog::is_declared_team(pool, &source.league, &source.team).await? {
         return Err(LeaguesError::UnknownTeam);
     }
     let mut rng = squads::rng()?;
@@ -266,7 +266,7 @@ async fn plan_squad(
                 .iter()
                 .map(squads::catalog_player)
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(squads::real(squad, &mut rng)?)
+            Ok(squads::for_team(squad, &mut rng)?)
         }
         ClubMode::Base => Ok(squads::base(
             setup::base_squads(1, &mut rng)?

@@ -5,13 +5,11 @@ use serde::Deserialize;
 
 use crate::domain::{
     attributes::Attributes,
-    card::{Card, DETAILED, Foot, GOALKEEPING},
+    card::{Card, DETAILED, Foot, GOALKEEPING, OUTFIELD_GOALKEEPING},
     player::{Player, PlayerError, Positions},
     position::Position,
     rating::Rating,
 };
-
-const OUTFIELD_GOALKEEPING: f64 = 10.0;
 
 pub const REQUIRED_COLUMNS: [&str; 55] = [
     "Name",
@@ -234,41 +232,6 @@ struct Row {
     gk_reflexes: Option<f64>,
 }
 
-impl Row {
-    fn derived_pace(&self) -> f64 {
-        0.45 * self.acceleration + 0.55 * self.sprint_speed
-    }
-
-    fn derived_shooting(&self) -> f64 {
-        0.05 * self.positioning
-            + 0.45 * self.finishing
-            + 0.20 * self.shot_power
-            + 0.20 * self.long_shots
-            + 0.05 * self.volleys
-            + 0.05 * self.penalties
-    }
-
-    fn derived_dribbling(&self) -> f64 {
-        0.10 * self.agility
-            + 0.05 * self.balance
-            + 0.05 * self.reactions
-            + 0.35 * self.ball_control
-            + 0.45 * self.dribbling
-    }
-
-    fn derived_defending(&self) -> f64 {
-        0.20 * self.interceptions
-            + 0.10 * self.heading_accuracy
-            + 0.30 * self.defensive_awareness
-            + 0.30 * self.standing_tackle
-            + 0.10 * self.sliding_tackle
-    }
-
-    fn derived_physical(&self) -> f64 {
-        0.05 * self.jumping + 0.25 * self.stamina + 0.50 * self.strength + 0.20 * self.aggression
-    }
-}
-
 pub fn read_players(reader: impl Read) -> Result<ImportReport, ImportError> {
     let mut csv = ReaderBuilder::new().from_reader(reader);
     let headers = csv.headers()?.clone();
@@ -319,8 +282,9 @@ fn convert(row: Row) -> Result<ImportedPlayer, RowError> {
         .filter(|code| !code.is_empty())
         .map(ea_position)
         .collect::<Result<Vec<_>, _>>()?;
+    let card = card(&row)?;
     let attributes = if primary == Position::Gol {
-        goalkeeper_attributes(&row)?
+        goalkeeper_attributes(&row, &card)?
     } else {
         outfield_attributes(&row)?
     };
@@ -334,7 +298,7 @@ fn convert(row: Row) -> Result<ImportedPlayer, RowError> {
     Ok(ImportedPlayer {
         ea_id: ea_id(&row.url)?,
         ea_overall: rating("OVR", row.overall)?,
-        card: card(&row)?,
+        card,
         player,
         nation: row.nation,
         league: row.league,
@@ -350,29 +314,22 @@ fn outfield_attributes(row: &Row) -> Result<Attributes, RowError> {
         drible: rating("DRI", row.face_dribbling)?,
         defesa: rating("DEF", row.face_defending)?,
         fisico: rating("PHY", row.face_physical)?,
-        goleiro: rating("goleiro", OUTFIELD_GOALKEEPING)?,
+        goleiro: rating("goleiro", f64::from(OUTFIELD_GOALKEEPING))?,
     })
 }
 
-fn goalkeeper_attributes(row: &Row) -> Result<Attributes, RowError> {
-    let diving = required("GK Diving", row.gk_diving)?;
-    let handling = required("GK Handling", row.gk_handling)?;
-    let kicking = required("GK Kicking", row.gk_kicking)?;
-    let positioning = required("GK Positioning", row.gk_positioning)?;
-    let reflexes = required("GK Reflexes", row.gk_reflexes)?;
-
-    Ok(Attributes {
-        velocidade: rating("velocidade", row.derived_pace())?,
-        finalizacao: rating("finalizacao", row.derived_shooting())?,
-        passe: rating("GK Kicking", kicking)?,
-        drible: rating("drible", row.derived_dribbling())?,
-        defesa: rating("defesa", row.derived_defending())?,
-        fisico: rating("fisico", row.derived_physical())?,
-        goleiro: rating(
-            "goleiro",
-            (diving + handling + positioning + reflexes) / 4.0,
-        )?,
-    })
+fn goalkeeper_attributes(row: &Row, card: &Card) -> Result<Attributes, RowError> {
+    for (field, value) in [
+        ("GK Diving", row.gk_diving),
+        ("GK Handling", row.gk_handling),
+        ("GK Kicking", row.gk_kicking),
+        ("GK Positioning", row.gk_positioning),
+        ("GK Reflexes", row.gk_reflexes),
+    ] {
+        required(field, value)?;
+    }
+    card.game_attributes(true)
+        .map_err(|error| RowError::InvalidCard(error.field()))
 }
 
 fn card(row: &Row) -> Result<Card, RowError> {

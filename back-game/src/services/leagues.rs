@@ -181,8 +181,9 @@ pub async fn create(
     if !rows.iter().any(|row| row.league == source_league) {
         return Err(LeaguesError::UnsupportedLeague);
     }
+    let declared = catalog::declared_teams(pool, Some(&names)).await?;
     let mut rng = squads::rng()?;
-    let planned = plan_world(levels, &rows, mode, &mut rng)?;
+    let planned = plan_world(levels, &rows, &declared, mode, &mut rng)?;
 
     for _ in 0..CODE_ATTEMPTS {
         let code = LeagueCode::from_random(security::random_bytes()?);
@@ -213,6 +214,7 @@ pub async fn create(
 fn plan_world(
     levels: [Option<&str>; 3],
     rows: &[CatalogPlayerRow],
+    declared: &[(String, String)],
     mode: ClubMode,
     rng: &mut ChaCha8Rng,
 ) -> Result<Vec<PlannedClub>, LeaguesError> {
@@ -222,6 +224,9 @@ fn plan_world(
             .entry((row.league.clone(), row.team.clone()))
             .or_default()
             .push(squads::catalog_player(row)?);
+    }
+    for team in declared {
+        teams.entry(team.clone()).or_default();
     }
 
     let level = |league: Option<&str>| -> Vec<Candidate> {
@@ -261,7 +266,7 @@ fn plan_world(
             continue;
         };
         let players = match mode {
-            ClubMode::Real => squads::real(squad, rng)?,
+            ClubMode::Real => squads::for_team(squad, rng)?,
             ClubMode::Base => squads::base(base_squads.next().unwrap_or_default()),
         };
         planned.push(PlannedClub {

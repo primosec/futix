@@ -11,7 +11,7 @@ use crate::{
         player::Player,
         setup::{self, Candidate, Pyramid},
     },
-    import::ea::ImportedPlayer,
+    import::{ea::ImportedPlayer, fcm::FcmReport},
     repositories::catalog::{self, CardColumns, CatalogEntry},
 };
 
@@ -54,11 +54,59 @@ pub async fn import(pool: &PgPool, players: &[ImportedPlayer]) -> Result<u64, Ca
     Ok(saved)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FcmSaved {
+    pub players: u64,
+    pub teams: u64,
+}
+
+#[tracing::instrument(skip_all, fields(players = report.players.len(), teams = report.teams.len()))]
+pub async fn import_fcm(pool: &PgPool, report: &FcmReport) -> Result<FcmSaved, CatalogError> {
+    let entries = report
+        .players
+        .iter()
+        .map(|fcm| {
+            let mut converted = entry(&fcm.imported)?;
+            converted.ceiling = Some(i16::from(fcm.ceiling.value()));
+            Ok(converted)
+        })
+        .collect::<Result<Vec<_>, DataError>>()?;
+    let teams: Vec<(String, String)> = report
+        .teams
+        .iter()
+        .map(|team| (team.league.clone(), team.team.clone()))
+        .collect();
+    let mut transaction = pool.begin().await?;
+    let saved_teams = catalog::upsert_teams(&mut *transaction, &teams).await?;
+    let mut saved_players = 0;
+    for batch in entries.chunks(IMPORT_BATCH) {
+        saved_players += catalog::upsert_fcm(&mut *transaction, batch).await?;
+    }
+    transaction.commit().await?;
+    tracing::info!(
+        players = saved_players,
+        teams = saved_teams,
+        "fcm catalog imported"
+    );
+    Ok(FcmSaved {
+        players: saved_players,
+        teams: saved_teams,
+    })
+}
+
 pub async fn source_leagues(pool: &PgPool) -> Result<Vec<SourceLeague>, CatalogError> {
     let sizes = catalog::all_team_sizes(pool).await?;
+    let declared = catalog::declared_teams(pool, None).await?;
     let mut teams_by_league: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (league, team, _) in &sizes {
-        teams_by_league.entry(league).or_default().push(team);
+    for (league, team) in sizes
+        .iter()
+        .map(|(league, team, _)| (league, team))
+        .chain(declared.iter().map(|(league, team)| (league, team)))
+    {
+        let teams = teams_by_league.entry(league).or_default();
+        if !teams.contains(&team.as_str()) {
+            teams.push(team);
+        }
     }
     let level = |league: Option<&str>| -> Vec<Candidate> {
         league
@@ -97,7 +145,8 @@ pub async fn source_leagues(pool: &PgPool) -> Result<Vec<SourceLeague>, CatalogE
 }
 
 pub async fn teams(pool: &PgPool, league: &str) -> Result<Vec<CatalogTeam>, CatalogError> {
-    let rows = catalog::players_in_leagues(pool, &[league.to_owned()]).await?;
+    let leagues = [league.to_owned()];
+    let rows = catalog::players_in_leagues(pool, &leagues).await?;
     let mut by_team: BTreeMap<String, Vec<Player>> = BTreeMap::new();
     for row in &rows {
         let pick = squads::catalog_player(row)?;
@@ -105,6 +154,9 @@ pub async fn teams(pool: &PgPool, league: &str) -> Result<Vec<CatalogTeam>, Cata
             .entry(row.team.clone())
             .or_default()
             .push(pick.player);
+    }
+    for (_, team) in catalog::declared_teams(pool, Some(&leagues)).await? {
+        by_team.entry(team).or_default();
     }
     let mut teams: Vec<CatalogTeam> = by_team
         .into_iter()
@@ -161,6 +213,7 @@ fn entry(imported: &ImportedPlayer) -> Result<CatalogEntry, DataError> {
             weight_kg: small(imported.card.weight_kg)?,
             play_styles: imported.card.play_styles.clone(),
         },
+        ceiling: None,
     })
 }
 

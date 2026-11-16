@@ -130,7 +130,17 @@ Dentro de `back-game/`, com o arquivo da EA em `players/`:
 cargo run --release --bin import_ea -- ..\players\male_players.csv --save
 ```
 
-Converte os jogadores para o modelo do jogo, mostra por posição a diferença entre o overall calculado e o da EA e, com `--save`, grava o catálogo no banco, com os dados da ficha (atributos detalhados, goleiro, pé, altura, peso e estilos). Sem `--save`, só confere. Pode rodar de novo: atualiza os jogadores pelo ID da EA, sem duplicar, e não mexe nos que o administrador editou. O catálogo precisa estar no banco para criar ligas.
+Converte os jogadores para o modelo do jogo, mostra por posição a diferença entre o overall calculado e o da EA e, com `--save`, grava o catálogo no banco, com os dados da ficha (atributos detalhados, goleiro, pé, altura, peso e estilos). Sem `--save`, só confere. Pode rodar de novo: atualiza os jogadores pelo ID da EA, sem duplicar, e não mexe nos que vieram do FCM nem nos que o administrador editou. O catálogo precisa estar no banco para criar ligas.
+
+## Importar o Brasileirão (FCM 26)
+
+Dentro de `back-game/`, com os dados extraídos do pack FCM 26 em `assets/fcm26/brasileirao/` (fora do git; veja o `LEIAME.md` dessa pasta):
+
+```
+cargo run --release --bin import_fcm -- ..\assets\fcm26\brasileirao --save
+```
+
+Grava no catálogo as ligas "Brasileirão Série A" e "Brasileirão Série B" com os elencos reais e os clubes da Série C e D sem jogadores (eles entram na liga com jogadores `base`). Os 7 atributos saem dos atributos detalhados pelas fórmulas da EA, e o teto sai do potencial do FCM. Jogador que já estava no catálogo da EA passa para o clube brasileiro, sem duplicar. Sem `--save`, só confere.
 
 ## Simular temporadas
 
