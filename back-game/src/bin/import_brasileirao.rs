@@ -5,7 +5,7 @@ use back_game::{
     config::{self, Config},
     db,
     domain::position::Position,
-    import::fcm::{self, FcmReport},
+    import::brasileirao::{self, SquadReport},
     services::catalog,
     telemetry,
 };
@@ -41,7 +41,7 @@ async fn main() -> anyhow::Result<()> {
     let folder = args
         .next()
         .map(PathBuf::from)
-        .context("usage: import_fcm <folder with ligas.json> [--save]")?;
+        .context("usage: import_brasileirao <folder with ligas.json> [--save]")?;
     let save = args.any(|arg| arg == SAVE_FLAG);
 
     let index_path = folder.join(INDEX_FILE);
@@ -51,12 +51,12 @@ async fn main() -> anyhow::Result<()> {
     ))
     .context("failed to read the league index")?;
 
-    let mut report = FcmReport::default();
+    let mut report = SquadReport::default();
     for entry in index.ligas {
         let path = folder.join(&entry.arquivo);
         let file =
             File::open(&path).with_context(|| format!("failed to open {}", path.display()))?;
-        let division = fcm::read_division(BufReader::new(file))
+        let division = brasileirao::read_division(BufReader::new(file))
             .with_context(|| format!("failed to read {}", path.display()))?;
         tracing::info!(
             league = division.league(),
@@ -76,7 +76,7 @@ async fn main() -> anyhow::Result<()> {
         generated_names = generated,
         teams = report.teams.len(),
         rejected = report.rejected.len(),
-        "FCM squads parsed"
+        "Brasileirao squads parsed"
     );
     for rejected in report.rejected.iter().take(MAX_REJECTIONS_LOGGED) {
         tracing::warn!(id = rejected.id, team = %rejected.team, error = %rejected.error, "player rejected");
@@ -100,21 +100,21 @@ async fn main() -> anyhow::Result<()> {
             players = deviation.players,
             mean_deviation = %format!("{:.2}", f64::from(deviation.total) / f64::from(deviation.players)),
             max_deviation = deviation.max,
-            "computed overall versus FCM overall"
+            "computed overall versus source overall"
         );
     }
 
     if save {
         let config = Config::from_env()?;
         let pool = db::connect(&config.database_url).await?;
-        let saved = catalog::import_fcm(&pool, &report)
+        let saved = catalog::import_brasileirao(&pool, &report)
             .await
-            .context("failed to save the FCM squads")?;
+            .context("failed to save the Brasileirao squads")?;
         pool.close().await;
         tracing::info!(
             players = saved.players,
             teams = saved.teams,
-            "FCM squads saved to the catalog"
+            "Brasileirao squads saved to the catalog"
         );
     }
 

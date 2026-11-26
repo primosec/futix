@@ -11,7 +11,7 @@ use crate::{
         player::Player,
         setup::{self, Candidate, Pyramid},
     },
-    import::{ea::ImportedPlayer, fcm::FcmReport},
+    import::{brasileirao::SquadReport, ea::ImportedPlayer},
     repositories::catalog::{self, CardColumns, CatalogEntry},
 };
 
@@ -55,19 +55,22 @@ pub async fn import(pool: &PgPool, players: &[ImportedPlayer]) -> Result<u64, Ca
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FcmSaved {
+pub struct BrasileiraoSaved {
     pub players: u64,
     pub teams: u64,
 }
 
 #[tracing::instrument(skip_all, fields(players = report.players.len(), teams = report.teams.len()))]
-pub async fn import_fcm(pool: &PgPool, report: &FcmReport) -> Result<FcmSaved, CatalogError> {
+pub async fn import_brasileirao(
+    pool: &PgPool,
+    report: &SquadReport,
+) -> Result<BrasileiraoSaved, CatalogError> {
     let entries = report
         .players
         .iter()
-        .map(|fcm| {
-            let mut converted = entry(&fcm.imported)?;
-            converted.ceiling = Some(i16::from(fcm.ceiling.value()));
+        .map(|squad| {
+            let mut converted = entry(&squad.imported)?;
+            converted.ceiling = Some(i16::from(squad.ceiling.value()));
             Ok(converted)
         })
         .collect::<Result<Vec<_>, DataError>>()?;
@@ -80,15 +83,15 @@ pub async fn import_fcm(pool: &PgPool, report: &FcmReport) -> Result<FcmSaved, C
     let saved_teams = catalog::upsert_teams(&mut *transaction, &teams).await?;
     let mut saved_players = 0;
     for batch in entries.chunks(IMPORT_BATCH) {
-        saved_players += catalog::upsert_fcm(&mut *transaction, batch).await?;
+        saved_players += catalog::upsert_brasileirao(&mut *transaction, batch).await?;
     }
     transaction.commit().await?;
     tracing::info!(
         players = saved_players,
         teams = saved_teams,
-        "fcm catalog imported"
+        "brasileirao catalog imported"
     );
-    Ok(FcmSaved {
+    Ok(BrasileiraoSaved {
         players: saved_players,
         teams: saved_teams,
     })

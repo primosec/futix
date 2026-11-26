@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO catalog_teams (league, team, source)\n        SELECT league, team, 'brasileirao' FROM UNNEST($1::text[], $2::text[]) AS input (league, team)\n        ON CONFLICT ON CONSTRAINT pk_catalog_teams DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db5c0ef170818376af2e0bc6a4e8722727ea8ee38adc217bac8ac89c7bd790b9"
+}

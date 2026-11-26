@@ -19,8 +19,8 @@ use back_game::{
         rating::Rating,
     },
     import::{
+        brasileirao::{self, SquadReport},
         ea::ImportedPlayer,
-        fcm::{self, FcmReport},
     },
     services::catalog,
 };
@@ -45,7 +45,7 @@ fn at(raw: &str) -> DateTime<Utc> {
     raw.parse().expect("valid timestamp")
 }
 
-fn fcm_player(id: u32, name: Option<&str>, position: &str, rating: u8) -> Value {
+fn squad_player(id: u32, name: Option<&str>, position: &str, rating: u8) -> Value {
     let attributes: serde_json::Map<String, Value> = DETAILED
         .iter()
         .map(|attribute| ((*attribute).to_owned(), json!(rating)))
@@ -85,7 +85,7 @@ fn division(league: &str, level: u8, teams: u32, base_id: u32, strength: u8) -> 
                         let id = base_id + team * 100 + slot;
                         let name = (slot != 16).then(|| format!("Jogador {id}"));
                         let rating = strength - u8::try_from(team).expect("small team number");
-                        fcm_player(id, name.as_deref(), position, rating)
+                        squad_player(id, name.as_deref(), position, rating)
                     })
                     .collect()
             } else {
@@ -97,16 +97,17 @@ fn division(league: &str, level: u8, teams: u32, base_id: u32, strength: u8) -> 
     json!({"liga": league, "nivel": level, "times": teams})
 }
 
-fn report() -> FcmReport {
+fn report() -> SquadReport {
     let mut serie_a = division(SERIE_A, 1, 20, 500_000, 82);
-    serie_a["times"][0]["jogadores"][11] = fcm_player(MOVED_STAR, Some("Neymar Jr"), "ATA", 81);
-    let mut report = FcmReport::default();
+    serie_a["times"][0]["jogadores"][11] = squad_player(MOVED_STAR, Some("Neymar Jr"), "ATA", 81);
+    let mut report = SquadReport::default();
     for file in [
         serie_a,
         division(SERIE_B, 2, 20, 600_000, 72),
         division(SERIE_C, 3, 3, 700_000, 64),
     ] {
-        report.add(fcm::read_division(file.to_string().as_bytes()).expect("valid division"));
+        report
+            .add(brasileirao::read_division(file.to_string().as_bytes()).expect("valid division"));
     }
     report
 }
@@ -168,9 +169,9 @@ async fn imported() -> (TestDb, Router, String) {
         .expect("ea import");
     let report = report();
     assert_eq!(report.rejected, Vec::new());
-    let saved = catalog::import_fcm(&db.pool, &report)
+    let saved = catalog::import_brasileirao(&db.pool, &report)
         .await
-        .expect("fcm import");
+        .expect("brasileirao import");
     assert_eq!((saved.players, saved.teams), (640, 43));
     let app = db.app_at(at(NOW));
     let owner = signed_up(&db, &app, "dono@exemplo.com", Role::Player).await;
@@ -178,14 +179,14 @@ async fn imported() -> (TestDb, Router, String) {
 }
 
 #[tokio::test]
-async fn the_fcm_squads_become_the_brasileirao_of_the_catalog() {
+async fn the_imported_squads_become_the_brasileirao_of_the_catalog() {
     let (db, app, owner) = imported().await;
     assert_eq!(
         star_row(&db.pool).await,
         (
             SERIE_A.to_owned(),
             format!("{SERIE_A} 01"),
-            "fcm".to_owned(),
+            "brasileirao".to_owned(),
             Some(85),
         )
     );
@@ -194,7 +195,7 @@ async fn the_fcm_squads_become_the_brasileirao_of_the_catalog() {
         .expect("ea import again");
     assert_eq!(star_row(&db.pool).await.1, format!("{SERIE_A} 01"));
     let generated: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM catalog_players WHERE source = 'fcm' AND name NOT LIKE 'Jogador %' AND name <> 'Neymar Jr'",
+        "SELECT count(*) FROM catalog_players WHERE source = 'brasileirao' AND name NOT LIKE 'Jogador %' AND name <> 'Neymar Jr'",
     )
     .fetch_one(&db.pool)
     .await

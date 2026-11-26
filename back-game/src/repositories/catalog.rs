@@ -217,7 +217,7 @@ pub async fn upsert(
     Ok(result.rows_affected())
 }
 
-pub async fn upsert_fcm(
+pub async fn upsert_brasileirao(
     executor: impl PgExecutor<'_>,
     entries: &[CatalogEntry],
 ) -> Result<u64, sqlx::Error> {
@@ -240,7 +240,7 @@ pub async fn upsert_fcm(
             COALESCE(string_to_array(NULLIF(goalkeeping, ''), ',')::int2[], '{}'),
             weak_foot, skill_moves, preferred_foot, height_cm, weight_kg,
             COALESCE(string_to_array(NULLIF(play_styles, ''), ','), '{}'),
-            ceiling, 'fcm'
+            ceiling, 'brasileirao'
         FROM UNNEST(
             $1::int4[], $2::text[], $3::int2[], $4::text[], $5::text[],
             $6::int2[], $7::int2[], $8::int2[], $9::int2[], $10::int2[], $11::int2[], $12::int2[],
@@ -280,7 +280,7 @@ pub async fn upsert_fcm(
             weight_kg = EXCLUDED.weight_kg,
             play_styles = EXCLUDED.play_styles,
             ceiling = EXCLUDED.ceiling,
-            source = 'fcm',
+            source = 'brasileirao',
             imported_at = now()
         WHERE catalog_players.edited_at IS NULL
         "#,
@@ -325,7 +325,7 @@ pub async fn upsert_teams(
     let result = sqlx::query!(
         r#"
         INSERT INTO catalog_teams (league, team, source)
-        SELECT league, team, 'fcm' FROM UNNEST($1::text[], $2::text[]) AS input (league, team)
+        SELECT league, team, 'brasileirao' FROM UNNEST($1::text[], $2::text[]) AS input (league, team)
         ON CONFLICT ON CONSTRAINT pk_catalog_teams DO NOTHING
         "#,
         &leagues,

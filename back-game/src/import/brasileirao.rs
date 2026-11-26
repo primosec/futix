@@ -19,7 +19,7 @@ use crate::domain::{
 pub const PLAYER_LEVELS: RangeInclusive<u8> = 1..=2;
 
 #[derive(Debug, thiserror::Error)]
-pub enum FcmError {
+pub enum SquadError {
     #[error("failed to read the division file")]
     Io(#[from] std::io::Error),
     #[error("the division file is not valid json")]
@@ -27,7 +27,7 @@ pub enum FcmError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum FcmRowError {
+pub enum SquadRowError {
     #[error("unknown position {0:?}")]
     UnknownPosition(String),
     #[error("the player has no position")]
@@ -80,31 +80,31 @@ struct PlayerFile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FcmPlayer {
+pub struct SquadPlayer {
     pub imported: ImportedPlayer,
     pub ceiling: Rating,
     pub generated_name: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FcmRejected {
+pub struct SquadRejected {
     pub id: u32,
     pub team: String,
-    pub error: FcmRowError,
+    pub error: SquadRowError,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FcmTeam {
+pub struct SquadTeam {
     pub league: String,
     pub team: String,
     pub players: bool,
 }
 
 #[derive(Debug, Default)]
-pub struct FcmReport {
-    pub players: Vec<FcmPlayer>,
-    pub teams: Vec<FcmTeam>,
-    pub rejected: Vec<FcmRejected>,
+pub struct SquadReport {
+    pub players: Vec<SquadPlayer>,
+    pub teams: Vec<SquadTeam>,
+    pub rejected: Vec<SquadRejected>,
     seen: BTreeSet<u32>,
 }
 
@@ -120,15 +120,15 @@ impl DivisionFile {
     }
 }
 
-pub fn read_division(reader: impl Read) -> Result<DivisionFile, FcmError> {
+pub fn read_division(reader: impl Read) -> Result<DivisionFile, SquadError> {
     Ok(serde_json::from_reader(reader)?)
 }
 
-impl FcmReport {
+impl SquadReport {
     pub fn add(&mut self, division: DivisionFile) {
         let with_players = PLAYER_LEVELS.contains(&division.nivel);
         for team in division.times {
-            self.teams.push(FcmTeam {
+            self.teams.push(SquadTeam {
                 league: division.liga.clone(),
                 team: team.nome.clone(),
                 players: with_players,
@@ -141,11 +141,11 @@ impl FcmReport {
                 let converted = if self.seen.insert(id) {
                     convert(row, &division.liga, &team.nome)
                 } else {
-                    Err(FcmRowError::Duplicate)
+                    Err(SquadRowError::Duplicate)
                 };
                 match converted {
                     Ok(player) => self.players.push(player),
-                    Err(error) => self.rejected.push(FcmRejected {
+                    Err(error) => self.rejected.push(SquadRejected {
                         id,
                         team: team.nome.clone(),
                         error,
@@ -156,15 +156,15 @@ impl FcmReport {
     }
 }
 
-fn convert(row: PlayerFile, league: &str, team: &str) -> Result<FcmPlayer, FcmRowError> {
+fn convert(row: PlayerFile, league: &str, team: &str) -> Result<SquadPlayer, SquadRowError> {
     let positions = row
         .posicoes
         .iter()
         .map(|code| {
-            Position::from_code(code).ok_or_else(|| FcmRowError::UnknownPosition(code.clone()))
+            Position::from_code(code).ok_or_else(|| SquadRowError::UnknownPosition(code.clone()))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let (&primary, alternatives) = positions.split_first().ok_or(FcmRowError::NoPosition)?;
+    let (&primary, alternatives) = positions.split_first().ok_or(SquadRowError::NoPosition)?;
     let keeper = primary == Position::Gol;
     let card = Card {
         detailed: named(&DETAILED, &row.atributos)?,
@@ -176,14 +176,14 @@ fn convert(row: PlayerFile, league: &str, team: &str) -> Result<FcmPlayer, FcmRo
         weak_foot: row.pe_ruim,
         skill_moves: row.dribles,
         preferred_foot: Foot::from_code(&row.pe)
-            .ok_or_else(|| FcmRowError::UnknownFoot(row.pe.clone()))?,
+            .ok_or_else(|| SquadRowError::UnknownFoot(row.pe.clone()))?,
         height_cm: row.altura_cm,
         weight_kg: row.peso_kg,
         play_styles: Vec::new(),
     };
     let attributes = card
         .game_attributes(keeper)
-        .map_err(|error| FcmRowError::InvalidCard(error.field()))?;
+        .map_err(|error| SquadRowError::InvalidCard(error.field()))?;
     let (name, generated_name) = match row.nome.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => (name.to_owned(), false),
         _ => (
@@ -197,16 +197,17 @@ fn convert(row: PlayerFile, league: &str, team: &str) -> Result<FcmPlayer, FcmRo
         attributes,
         row.idade,
     )?;
-    let ger = Rating::new(row.ger).map_err(|_| FcmRowError::OutOfRange("ger"))?;
-    let potential = Rating::new(row.potencial).map_err(|_| FcmRowError::OutOfRange("potencial"))?;
+    let ger = Rating::new(row.ger).map_err(|_| SquadRowError::OutOfRange("ger"))?;
+    let potential =
+        Rating::new(row.potencial).map_err(|_| SquadRowError::OutOfRange("potencial"))?;
     let headroom = potential.value().saturating_sub(ger.value());
     let ceiling = Rating::saturating(u32::from(player.overall().value()) + u32::from(headroom));
     let nation = row
         .nacionalidade
         .map(|nation| nation.trim().to_owned())
         .filter(|nation| !nation.is_empty())
-        .ok_or(FcmRowError::MissingNation)?;
-    Ok(FcmPlayer {
+        .ok_or(SquadRowError::MissingNation)?;
+    Ok(SquadPlayer {
         imported: ImportedPlayer {
             ea_id: row.id,
             ea_overall: ger,
@@ -221,14 +222,14 @@ fn convert(row: PlayerFile, league: &str, team: &str) -> Result<FcmPlayer, FcmRo
     })
 }
 
-fn named(names: &[&'static str], values: &BTreeMap<String, u8>) -> Result<Vec<u8>, FcmRowError> {
+fn named(names: &[&'static str], values: &BTreeMap<String, u8>) -> Result<Vec<u8>, SquadRowError> {
     names
         .iter()
         .map(|name| {
             values
                 .get(*name)
                 .copied()
-                .ok_or(FcmRowError::MissingAttribute(name))
+                .ok_or(SquadRowError::MissingAttribute(name))
         })
         .collect()
 }
@@ -237,7 +238,7 @@ fn named(names: &[&'static str], values: &BTreeMap<String, u8>) -> Result<Vec<u8
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{FcmReport, FcmRowError, read_division};
+    use super::{SquadReport, SquadRowError, read_division};
     use crate::domain::{
         card::{DETAILED, GOALKEEPING},
         position::Position,
@@ -268,14 +269,13 @@ mod tests {
         })
     }
 
-    fn division(level: u8, players: &[Value]) -> FcmReport {
+    fn division(level: u8, players: &[Value]) -> SquadReport {
         let file = json!({
             "liga": "Brasileirão Série A",
             "nivel": level,
-            "id_fcm": 79,
             "times": [{"id": 1, "nome": "Clube Teste", "jogadores": players}],
         });
-        let mut report = FcmReport::default();
+        let mut report = SquadReport::default();
         report.add(read_division(file.to_string().as_bytes()).expect("valid division"));
         report
     }
@@ -346,7 +346,7 @@ mod tests {
                 player(45, Some("Repetido"), &["MC"]),
             ],
         );
-        let errors: Vec<FcmRowError> = report
+        let errors: Vec<SquadRowError> = report
             .rejected
             .iter()
             .map(|row| row.error.clone())
@@ -354,11 +354,11 @@ mod tests {
         assert_eq!(
             errors,
             vec![
-                FcmRowError::MissingNation,
-                FcmRowError::InvalidCard("height_cm"),
-                FcmRowError::MissingAttribute("composure"),
-                FcmRowError::UnknownPosition("LWB".to_owned()),
-                FcmRowError::Duplicate,
+                SquadRowError::MissingNation,
+                SquadRowError::InvalidCard("height_cm"),
+                SquadRowError::MissingAttribute("composure"),
+                SquadRowError::UnknownPosition("LWB".to_owned()),
+                SquadRowError::Duplicate,
             ]
         );
         assert_eq!(report.players.len(), 1);
