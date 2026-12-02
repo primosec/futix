@@ -167,6 +167,29 @@ pub(super) async fn show(
 }
 
 #[utoipa::path(
+    delete,
+    path = "/leagues/{id}",
+    operation_id = "delete_league",
+    tag = "leagues",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "League id")),
+    responses(
+        (status = NO_CONTENT, description = "The owner closed the league: it is deleted with its clubs, players, seasons, matches, market, ledger and titles"),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = FORBIDDEN, description = "forbidden: only the owner closes the league", body = Problem, content_type = "application/problem+json"),
+        (status = NOT_FOUND, description = "not_found: unknown league or not a member", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn close(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    leagues::close(&state.db, &user, path_id(&id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
     get,
     path = "/leagues/{id}/preparation",
     operation_id = "preparation_preview",

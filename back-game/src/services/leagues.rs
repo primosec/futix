@@ -324,6 +324,28 @@ pub async fn join(
     find(pool, user, id).await
 }
 
+#[tracing::instrument(skip(pool, owner), fields(owner_id = %owner.id))]
+pub async fn close(
+    pool: &PgPool,
+    owner: &CurrentUser,
+    league_id: Uuid,
+) -> Result<(), LeaguesError> {
+    find(pool, owner, league_id).await?;
+    let mut transaction = pool.begin().await?;
+    let lock = leagues::lock(&mut transaction, league_id)
+        .await?
+        .ok_or(LeaguesError::NotFound)?;
+    if lock.owner_id != owner.id {
+        return Err(LeaguesError::NotOwner);
+    }
+    if !leagues::delete(&mut transaction, league_id).await? {
+        return Err(LeaguesError::NotFound);
+    }
+    transaction.commit().await?;
+    tracing::info!(%league_id, "league closed and deleted");
+    Ok(())
+}
+
 pub(super) async fn lock_setup(
     connection: &mut PgConnection,
     owner: &CurrentUser,

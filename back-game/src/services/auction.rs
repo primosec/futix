@@ -43,12 +43,16 @@ pub struct AuctionTick {
     pub lots_opened: usize,
     pub lots_closed: usize,
     pub offers_expired: usize,
+    pub offers_answered: usize,
 }
 
 impl AuctionTick {
     #[must_use]
     pub const fn is_idle(&self) -> bool {
-        self.lots_opened == 0 && self.lots_closed == 0 && self.offers_expired == 0
+        self.lots_opened == 0
+            && self.lots_closed == 0
+            && self.offers_expired == 0
+            && self.offers_answered == 0
     }
 }
 
@@ -76,10 +80,11 @@ pub struct LotView {
 pub async fn run_due(pool: &PgPool, now: DateTime<Utc>) -> Result<AuctionTick, LeaguesError> {
     let mut tick = AuctionTick::default();
     for league in auction::active_leagues(pool).await? {
-        match close_due(pool, league.id, now).await {
-            Ok((lots, expired)) => {
+        match close_due(pool, &league, now).await {
+            Ok((lots, expired, answered)) => {
                 tick.lots_closed += lots;
                 tick.offers_expired += expired;
+                tick.offers_answered += answered;
             }
             Err(error) => {
                 tracing::error!(league_id = %league.id, error = ?error, "closing the market failed");
@@ -113,9 +118,10 @@ fn window(league: &ActiveLeague) -> Option<(NaiveDate, NaiveDate)> {
 
 async fn close_due(
     pool: &PgPool,
-    league_id: Uuid,
+    league: &ActiveLeague,
     now: DateTime<Utc>,
-) -> Result<(usize, usize), LeaguesError> {
+) -> Result<(usize, usize, usize), LeaguesError> {
+    let league_id = league.id;
     let mut transaction = pool.begin().await?;
     auction::lock_league(&mut transaction, league_id).await?;
     let due = auction::due_lots(&mut transaction, league_id, now).await?;
@@ -123,13 +129,25 @@ async fn close_due(
         settle(&mut transaction, league_id, lot, now).await?;
     }
     let expired = offers::expire_due(&mut transaction, league_id, now).await?;
+    let answered = if market_open(league, now) {
+        super::offers::answer_for_absent(&mut transaction, league_id, now).await?
+    } else {
+        0
+    };
     transaction.commit().await?;
-    if !due.is_empty() || expired > 0 {
-        tracing::info!(%league_id, lots = due.len(), offers = expired, "market closed what was due");
+    if !due.is_empty() || expired > 0 || answered > 0 {
+        tracing::info!(
+            %league_id,
+            lots = due.len(),
+            offers = expired,
+            answered,
+            "market closed what was due"
+        );
     }
     Ok((
         due.len(),
         usize::try_from(expired).map_err(|_| LeaguesError::Schedule)?,
+        answered,
     ))
 }
 

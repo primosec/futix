@@ -25,6 +25,7 @@ pub async fn run(pool: PgPool, clock: Arc<dyn Clock>, mut shutdown: watch::Recei
                     Ok(tick) => tracing::info!(
                         lots_opened = tick.lots_opened,
                         lots_closed = tick.lots_closed,
+                        offers_answered = tick.offers_answered,
                         "auction tick"
                     ),
                     Err(error) => tracing::error!(error = ?error, "auction tick failed"),

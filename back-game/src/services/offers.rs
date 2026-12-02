@@ -302,6 +302,50 @@ async fn execute(
     Ok(())
 }
 
+pub(super) async fn answer_for_absent(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<usize, LeaguesError> {
+    let pending = offers::pending(&mut *connection, league_id, now).await?;
+    if pending.is_empty() {
+        return Ok(0);
+    }
+    let mut bidding = load_bidding(connection, league_id, now).await?;
+    let mut answered = 0;
+    for row in pending {
+        if !ai_managed(&state_of(&bidding, row.seller_club_id)?, now) {
+            continue;
+        }
+        let still_pending = offers::find(&mut *connection, league_id, row.id)
+            .await?
+            .is_some_and(|current| current.status == PENDING);
+        if !still_pending {
+            continue;
+        }
+        let buyer = state_of(&bidding, row.buyer_club_id)?;
+        let offer = NewOffer {
+            season_id: row.season_id,
+            player_id: row.player_id,
+            buyer_club_id: row.buyer_club_id,
+            seller_club_id: row.seller_club_id,
+            amount: row.amount,
+            expires_at: row.expires_at,
+        };
+        let accepted = buyer.balance >= buyer.locked
+            && !auction::in_open_lot(&mut *connection, row.player_id).await?
+            && ai_decides(connection, &mut bidding, league_id, &offer).await?;
+        if accepted {
+            execute(connection, league_id, row.id, &offer, now).await?;
+            bidding = load_bidding(connection, league_id, now).await?;
+        } else {
+            offers::decide(connection, row.id, REJECTED, now).await?;
+        }
+        answered += 1;
+    }
+    Ok(answered)
+}
+
 fn coach_club(bidding: &Bidding, coach: &CurrentUser) -> Result<ClubState, LeaguesError> {
     bidding
         .states

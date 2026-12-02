@@ -33,7 +33,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(editor::show, editor::update, editor::delete))
         .routes(routes!(leagues::list, leagues::create))
         .routes(routes!(leagues::join))
-        .routes(routes!(leagues::show))
+        .routes(routes!(leagues::show, leagues::close))
         .routes(routes!(
             leagues::preparation_preview,
             leagues::start_preparation

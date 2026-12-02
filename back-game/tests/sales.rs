@@ -568,3 +568,38 @@ async fn on_monday_the_ai_lists_its_best_idle_reserve() {
     assert!(monday.lots_opened >= 1);
     market.db.finish().await;
 }
+
+#[tokio::test]
+async fn the_ai_answers_the_offers_left_to_a_coach_who_went_away() {
+    let market = market().await;
+    let fair_player = market.player(&market.seller.club, "Reserva A 10 6").await;
+    let low_player = market.player(&market.seller.club, "Reserva A 10 7").await;
+    let fair = id(&market
+        .offer(&market.buyer, &fair_player, 160_000)
+        .await
+        .body);
+    let low = id(&market.offer(&market.buyer, &low_player, 50_000).await.body);
+    let waiting = market.tick("2026-11-04T14:00:00Z").await;
+    assert_eq!(waiting.offers_answered, 0);
+    assert_eq!(market.offers(&market.seller).await.len(), 2);
+
+    sqlx::query("UPDATE users SET last_seen_at = '2026-10-31T00:00:00Z' WHERE email = 'vendedor@exemplo.com'")
+        .execute(&market.db.pool)
+        .await
+        .expect("the seller goes away");
+    let answered = market.tick("2026-11-04T20:00:00Z").await;
+    assert_eq!(answered.offers_answered, 2);
+    let status = |offers: &[Value], wanted: &str| {
+        offers
+            .iter()
+            .find(|row| row["id"] == wanted)
+            .map(|row| row["status"].clone())
+    };
+    let offers = market.offers(&market.buyer).await;
+    assert_eq!(status(&offers, &fair), Some(json!("accepted")));
+    assert_eq!(status(&offers, &low), Some(json!("rejected")));
+    assert!(market.holds(&market.buyer, &fair_player).await);
+    assert_eq!(market.finances(&market.buyer).await["locked"], 0);
+    assert!(market.tick("2026-11-04T21:00:00Z").await.is_idle());
+    market.db.finish().await;
+}

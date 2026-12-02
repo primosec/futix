@@ -174,6 +174,32 @@ pub async fn expire_due(
     Ok(result.rows_affected())
 }
 
+pub async fn pending(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Vec<OfferRow>, sqlx::Error> {
+    sqlx::query_as!(
+        OfferRow,
+        r#"
+        SELECT
+            o.id, o.season_id, o.player_id, p.name AS player_name,
+            o.buyer_club_id, b.name AS buyer_name, o.seller_club_id, s.name AS seller_name,
+            o.amount, o.status, o.created_at, o.expires_at, o.decided_at
+        FROM transfer_offers o
+        JOIN players p ON p.id = o.player_id
+        JOIN clubs b ON b.id = o.buyer_club_id
+        JOIN clubs s ON s.id = o.seller_club_id
+        WHERE o.league_id = $1 AND o.status = 'pending' AND o.expires_at > $2
+        ORDER BY o.created_at, o.id
+        "#,
+        league_id,
+        now,
+    )
+    .fetch_all(executor)
+    .await
+}
+
 pub async fn has_pending(
     executor: impl PgExecutor<'_>,
     player_id: Uuid,

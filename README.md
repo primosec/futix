@@ -57,6 +57,7 @@ A API sobe em `http://127.0.0.1:8080`:
 | `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga (nome, modo `real` ou `base` e liga de origem) com Série A e Série B de 20 clubes e devolve o código |
 | `POST /v1/leagues/join` | Entra numa liga pelo código |
 | `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o número da temporada, o início da preparação e a segunda da estreia |
+| `DELETE /v1/leagues/{id}` | O criador encerra a liga: ela é apagada com clubes, jogadores, temporadas, jogos, mercado, cofre e títulos |
 | `GET /v1/leagues/{id}/preparation` | Prévia: a segunda da estreia se a preparação começar agora e quantos dias ela terá (de 1 a 7) |
 | `POST /v1/leagues/{id}/preparation` | O criador encerra a montagem e inicia a preparação; a estreia é a segunda seguinte. As duas divisões precisam ter 20 clubes. Cada clube recebe uma revelação da base, os clubes sem técnico ficam com 26 jogadores, e os jogos da temporada são sorteados e guardados com as datas |
 | `GET /v1/leagues/{id}/matches` | Jogos da temporada por data e hora, com placar dos já jogados e filtros `season`, `division` e `club_id`; os da copa ficam sem clubes até o fim do turno. Sem `season`, a temporada atual |

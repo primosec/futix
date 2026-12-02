@@ -170,6 +170,13 @@ pub async fn lock(
     .await
 }
 
+pub async fn delete(connection: &mut PgConnection, league_id: Uuid) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query!("DELETE FROM leagues WHERE id = $1", league_id)
+        .execute(connection)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 pub async fn lock_shared(
     connection: &mut PgConnection,
     league_id: Uuid,
