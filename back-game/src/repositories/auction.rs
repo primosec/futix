@@ -517,10 +517,16 @@ pub async fn market_busy(
 
 pub async fn in_open_lot(
     executor: impl PgExecutor<'_>,
+    league_id: Uuid,
     player_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM auction_lots WHERE player_id = $1 AND status = 'open') AS "open!""#,
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM auction_lots WHERE league_id = $1 AND player_id = $2 AND status = 'open'
+        ) AS "open!"
+        "#,
+        league_id,
         player_id,
     )
     .fetch_one(executor)

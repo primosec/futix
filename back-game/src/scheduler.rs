@@ -8,14 +8,17 @@ use tokio::{
 
 use crate::{
     clock::Clock,
-    services::{auction, matchdays, turnover},
+    services::{accounts, auction, matchdays, turnover},
 };
 
 pub const TICK: Duration = Duration::from_secs(30);
+pub const PURGE_EVERY: Duration = Duration::from_hours(1);
 
 pub async fn run(pool: PgPool, clock: Arc<dyn Clock>, mut shutdown: watch::Receiver<bool>) {
     let mut interval = time::interval(TICK);
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut purge = time::interval(PURGE_EVERY);
+    purge.set_missed_tick_behavior(MissedTickBehavior::Delay);
     tracing::info!(tick_seconds = TICK.as_secs(), "scheduler started");
     loop {
         tokio::select! {
@@ -43,6 +46,17 @@ pub async fn run(pool: PgPool, clock: Arc<dyn Clock>, mut shutdown: watch::Recei
                     Ok(0) => {}
                     Ok(seasons_turned) => tracing::info!(seasons_turned, "turnover tick"),
                     Err(error) => tracing::error!(error = ?error, "turnover tick failed"),
+                }
+            }
+            _ = purge.tick() => {
+                match accounts::purge_expired(&pool).await {
+                    Ok(purged) if purged.is_empty() => {}
+                    Ok(purged) => tracing::info!(
+                        sessions = purged.sessions,
+                        invites = purged.invites,
+                        "expired access purged"
+                    ),
+                    Err(error) => tracing::error!(error = ?error, "purge failed"),
                 }
             }
             changed = shutdown.changed() => {

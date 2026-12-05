@@ -17,6 +17,7 @@ use uuid::Uuid;
 use common::{SEEDED_LEAGUE, TestDb, database, seed_catalog, send, signed_up};
 
 const WEDNESDAY: &str = "2026-11-04T13:00:00Z";
+const SEASON_START: &str = "2026-11-09T03:30:00Z";
 const FIRST_NIGHT: &str = "2026-11-09T23:30:00Z";
 const SECOND_NIGHT: &str = "2026-11-10T23:30:00Z";
 
@@ -301,6 +302,7 @@ async fn a_club_without_a_played_match_has_nothing_to_study() {
 #[tokio::test]
 async fn saved_orders_run_in_the_match_and_their_tactic_follows_the_study_rule() {
     let league = league().await;
+    league.play(SEASON_START).await;
     let lineup_path = format!("/v1/leagues/{}/clubs/{}/lineup", league.id, league.mine);
     let suggested = league.get(&league.coach, &lineup_path).await;
     let striker = suggested["starters"][10].clone();

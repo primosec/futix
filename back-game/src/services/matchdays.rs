@@ -138,9 +138,10 @@ async fn start_season(
     let rows = world::club_players(&mut *transaction, league_id, &coached).await?;
     let released = cut_to_squad_limit(&rows)?;
     world::release_players(&mut transaction, league_id, &released).await?;
+    let discarded = lineups::clear_league(&mut transaction, league_id).await?;
     leagues::start_season(&mut transaction, league_id).await?;
     transaction.commit().await?;
-    tracing::info!(%league_id, released = released.len(), "season started");
+    tracing::info!(%league_id, released = released.len(), discarded, "season started");
     Ok(true)
 }
 

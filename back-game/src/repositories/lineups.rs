@@ -198,6 +198,16 @@ pub struct NewOrder {
     pub tactic: Option<&'static str>,
 }
 
+pub async fn clear_league(
+    connection: &mut PgConnection,
+    league_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query!("DELETE FROM lineups WHERE league_id = $1", league_id)
+        .execute(connection)
+        .await
+        .map(|result| result.rows_affected())
+}
+
 pub async fn orders(
     executor: impl PgExecutor<'_>,
     league_id: Uuid,

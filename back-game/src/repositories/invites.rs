@@ -81,3 +81,10 @@ pub async fn mark_used(
     .await
     .map(|_| ())
 }
+
+pub async fn delete_expired(executor: impl PgExecutor<'_>) -> Result<u64, sqlx::Error> {
+    sqlx::query!("DELETE FROM invites WHERE used_at IS NULL AND expires_at <= now()")
+        .execute(executor)
+        .await
+        .map(|result| result.rows_affected())
+}

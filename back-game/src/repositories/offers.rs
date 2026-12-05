@@ -174,10 +174,11 @@ pub async fn expire_due(
     Ok(result.rows_affected())
 }
 
-pub async fn pending(
+pub async fn pending_for_ai(
     executor: impl PgExecutor<'_>,
     league_id: Uuid,
     now: DateTime<Utc>,
+    absent_since: DateTime<Utc>,
 ) -> Result<Vec<OfferRow>, sqlx::Error> {
     sqlx::query_as!(
         OfferRow,
@@ -190,11 +191,14 @@ pub async fn pending(
         JOIN players p ON p.id = o.player_id
         JOIN clubs b ON b.id = o.buyer_club_id
         JOIN clubs s ON s.id = o.seller_club_id
+        LEFT JOIN users u ON u.id = s.coach_id
         WHERE o.league_id = $1 AND o.status = 'pending' AND o.expires_at > $2
+          AND (s.coach_id IS NULL OR u.last_seen_at IS NULL OR u.last_seen_at < $3)
         ORDER BY o.created_at, o.id
         "#,
         league_id,
         now,
+        absent_since,
     )
     .fetch_all(executor)
     .await
@@ -224,11 +228,17 @@ pub struct Owner {
 
 pub async fn player_owner(
     executor: impl PgExecutor<'_>,
+    league_id: Uuid,
     player_id: Uuid,
 ) -> Result<Option<Owner>, sqlx::Error> {
     sqlx::query_as!(
         Owner,
-        r#"SELECT club_id, catalog_player_id IS NULL AS "base!" FROM players WHERE id = $1"#,
+        r#"
+        SELECT club_id, catalog_player_id IS NULL AS "base!"
+        FROM players
+        WHERE league_id = $1 AND id = $2
+        "#,
+        league_id,
         player_id,
     )
     .fetch_optional(executor)

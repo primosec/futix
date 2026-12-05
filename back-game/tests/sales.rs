@@ -260,7 +260,7 @@ async fn a_player_nobody_bids_for_stays_at_the_club() {
         .await
         .len();
 
-    let listed = market
+    let greedy = market
         .sell(
             &market.seller,
             &market.seller.club,
@@ -268,9 +268,24 @@ async fn a_player_nobody_bids_for_stays_at_the_club() {
             json!({ "asking_price": 9_000_000 }),
         )
         .await;
+    assert_eq!(greedy.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(greedy.body["code"], "asking_price_too_high");
+    sqlx::query("UPDATE clubs SET balance = 0 WHERE league_id = $1::uuid AND coach_id IS NULL")
+        .bind(&market.id)
+        .execute(&market.db.pool)
+        .await
+        .expect("the ai clubs have no money");
+    let listed = market
+        .sell(
+            &market.seller,
+            &market.seller.club,
+            &player,
+            json!({ "asking_price": 200_000 }),
+        )
+        .await;
     assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
     assert_eq!(listed.body["seller"]["id"], market.seller.club.as_str());
-    assert_eq!(listed.body["starting_bid"], 9_000_000);
+    assert_eq!(listed.body["starting_bid"], 200_000);
     assert_eq!(listed.body["origin"], "domestic");
     assert_eq!(listed.body["status"], "open");
     assert_eq!(listed.body["closes_at"], "2026-11-05T13:00:00Z");

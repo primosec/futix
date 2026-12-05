@@ -1,10 +1,11 @@
-use std::time::Instant;
+use std::{net::IpAddr, time::Instant};
 
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::PgPool;
+use tokio::sync::AcquireError;
 use uuid::Uuid;
 
-use super::throttle::LoginThrottle;
+use super::throttle::AuthThrottle;
 use crate::{
     domain::account::{AccountError, DisplayName, Email, Password, Role},
     repositories::{self, invites, sessions, users},
@@ -34,6 +35,8 @@ pub enum AccountsError {
     Security(#[from] SecurityError),
     #[error("a blocking task failed")]
     Task(#[from] tokio::task::JoinError),
+    #[error("the password hashing queue is closed")]
+    Hashing(#[from] AcquireError),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -118,13 +121,19 @@ async fn create_invite(
 #[tracing::instrument(skip_all)]
 pub async fn register(
     pool: &PgPool,
+    throttle: &AuthThrottle,
+    address: Option<IpAddr>,
     registration: Registration,
 ) -> Result<SignedIn, AccountsError> {
+    if !throttle.admit_address(address, Instant::now()) {
+        tracing::warn!("registration blocked after too many attempts from the address");
+        return Err(AccountsError::TooManyAttempts);
+    }
     let invite_hash = invite_hash(&registration.invite)?;
     if !invites::is_open(pool, &invite_hash).await? {
         return Err(AccountsError::InvalidInvite);
     }
-    let password_hash = hash_password(registration.password).await?;
+    let password_hash = hash_password(throttle, registration.password).await?;
 
     let mut transaction = pool.begin().await?;
     let invite = invites::lock_open(&mut transaction, &invite_hash)
@@ -157,33 +166,35 @@ pub async fn register(
 #[tracing::instrument(skip_all)]
 pub async fn login(
     pool: &PgPool,
-    throttle: &LoginThrottle,
+    throttle: &AuthThrottle,
+    address: Option<IpAddr>,
     email: &str,
     password: SecretString,
 ) -> Result<SignedIn, AccountsError> {
+    let now = Instant::now();
+    if !throttle.admit_address(address, now) {
+        tracing::warn!("login blocked after too many attempts from the address");
+        return Err(AccountsError::TooManyAttempts);
+    }
     let email = Email::parse(email).map_err(|_| AccountsError::InvalidCredentials)?;
-    if throttle.is_blocked(email.as_str(), Instant::now()) {
-        tracing::warn!("login blocked after too many failures");
+    if !throttle.admit_email(email.as_str(), now) {
+        tracing::warn!("login blocked after too many attempts for the email");
         return Err(AccountsError::TooManyAttempts);
     }
 
     let credentials = users::credentials_by_email(pool, email.as_str()).await?;
-    let hash = credentials.as_ref().map_or_else(
-        || security::dummy_hash().to_owned(),
-        |row| row.password_hash.clone(),
-    );
-    let matches = verify_password(password, hash).await?;
+    let hash = credentials.as_ref().map(|row| row.password_hash.clone());
+    let matches = verify_password(throttle, password, hash).await?;
 
     match credentials {
         Some(row) if matches => {
-            throttle.reset(email.as_str());
+            throttle.signed_in(email.as_str());
             let user = CurrentUser::try_from(row.user)?;
             let session = open_session(pool, user.id).await?;
             tracing::info!(user_id = %user.id, "user logged in");
             Ok(SignedIn { user, session })
         }
         _ => {
-            throttle.record_failure(email.as_str(), Instant::now());
             tracing::info!("login failed");
             Err(AccountsError::InvalidCredentials)
         }
@@ -221,6 +232,25 @@ pub async fn logout(pool: &PgPool, token: &str) -> Result<(), AccountsError> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Purged {
+    pub sessions: u64,
+    pub invites: u64,
+}
+
+impl Purged {
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.sessions == 0 && self.invites == 0
+    }
+}
+
+pub async fn purge_expired(pool: &PgPool) -> Result<Purged, AccountsError> {
+    let sessions = sessions::delete_expired(pool, SESSION_IDLE_DAYS).await?;
+    let invites = invites::delete_expired(pool).await?;
+    Ok(Purged { sessions, invites })
+}
+
 async fn open_session(pool: &PgPool, user_id: Uuid) -> Result<Token, AccountsError> {
     let token = Token::generate()?;
     sessions::insert(pool, &token.hash(), user_id, SESSION_VALID_DAYS).await?;
@@ -236,15 +266,33 @@ fn invite_hash(invite: &SecretString) -> Result<security::TokenHash, AccountsErr
     }
 }
 
-async fn hash_password(password: Password) -> Result<String, AccountsError> {
-    let hash =
-        tokio::task::spawn_blocking(move || security::hash_password(password.expose())).await??;
+async fn hash_password(
+    throttle: &AuthThrottle,
+    password: Password,
+) -> Result<String, AccountsError> {
+    let permit = throttle.hashing().await?;
+    let hash = tokio::task::spawn_blocking(move || {
+        let hash = security::hash_password(password.expose());
+        drop(permit);
+        hash
+    })
+    .await??;
     Ok(hash)
 }
 
-async fn verify_password(password: SecretString, hash: String) -> Result<bool, AccountsError> {
+async fn verify_password(
+    throttle: &AuthThrottle,
+    password: SecretString,
+    hash: Option<String>,
+) -> Result<bool, AccountsError> {
+    let permit = throttle.hashing().await?;
     let matches = tokio::task::spawn_blocking(move || {
-        security::verify_password(password.expose_secret(), &hash)
+        let matches = match &hash {
+            Some(hash) => security::verify_password(password.expose_secret(), hash),
+            None => security::verify_password(password.expose_secret(), security::dummy_hash()),
+        };
+        drop(permit);
+        matches
     })
     .await?;
     Ok(matches)

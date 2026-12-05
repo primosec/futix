@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            o.id, o.season_id, o.player_id, p.name AS player_name,\n            o.buyer_club_id, b.name AS buyer_name, o.seller_club_id, s.name AS seller_name,\n            o.amount, o.status, o.created_at, o.expires_at, o.decided_at\n        FROM transfer_offers o\n        JOIN players p ON p.id = o.player_id\n        JOIN clubs b ON b.id = o.buyer_club_id\n        JOIN clubs s ON s.id = o.seller_club_id\n        WHERE o.league_id = $1 AND o.status = 'pending' AND o.expires_at > $2\n        ORDER BY o.created_at, o.id\n        ",
+  "query": "\n        SELECT\n            o.id, o.season_id, o.player_id, p.name AS player_name,\n            o.buyer_club_id, b.name AS buyer_name, o.seller_club_id, s.name AS seller_name,\n            o.amount, o.status, o.created_at, o.expires_at, o.decided_at\n        FROM transfer_offers o\n        JOIN players p ON p.id = o.player_id\n        JOIN clubs b ON b.id = o.buyer_club_id\n        JOIN clubs s ON s.id = o.seller_club_id\n        LEFT JOIN users u ON u.id = s.coach_id\n        WHERE o.league_id = $1 AND o.status = 'pending' AND o.expires_at > $2\n          AND (s.coach_id IS NULL OR u.last_seen_at IS NULL OR u.last_seen_at < $3)\n        ORDER BY o.created_at, o.id\n        ",
   "describe": {
     "columns": [
       {
@@ -150,6 +150,7 @@
     "parameters": {
       "Left": [
         "Uuid",
+        "Timestamptz",
         "Timestamptz"
       ]
     },
@@ -169,5 +170,5 @@
       true
     ]
   },
-  "hash": "b53fd000d98b27626178eff2098b9660a166fd3c4b9f265c27cd6af7af8a0914"
+  "hash": "151ba1f40dc7a57165213dce6d52a6c6e44c28257287a30cd22f14ce5d0c2ed5"
 }

@@ -11,7 +11,7 @@ use crate::{
     domain::{
         economy::Money,
         market::{BidError, SALE_HOURS, ai_accepts_offer},
-        matchday::AI_FORMATION,
+        matchday::{ABSENT_AFTER_DAYS, AI_FORMATION},
         player::PlayerId,
         tactic::Tactic,
     },
@@ -65,7 +65,7 @@ pub async fn make(
         .ok_or(LeaguesError::MarketClosed)?;
     let mut bidding = load_bidding(&mut transaction, league_id, now).await?;
     let buyer = coach_club(&bidding, coach)?;
-    let owner = offers::player_owner(&mut *transaction, player_id)
+    let owner = offers::player_owner(&mut *transaction, league_id, player_id)
         .await?
         .ok_or(LeaguesError::NotFound)?;
     let seller_id = owner.club_id.ok_or(LeaguesError::PlayerWithoutClub)?;
@@ -73,7 +73,7 @@ pub async fn make(
         return Err(BidError::OwnPlayer.into());
     }
     let seller = state_of(&bidding, seller_id)?;
-    if auction::in_open_lot(&mut *transaction, player_id).await? {
+    if auction::in_open_lot(&mut *transaction, league_id, player_id).await? {
         return Err(LeaguesError::PlayerOnSale);
     }
     if !may_buy(buyer.division, owner.base, Some(seller.division)) {
@@ -137,7 +137,7 @@ pub async fn accept(
         .await?
         .filter(|league| market_open(league, now))
         .ok_or(LeaguesError::MarketClosed)?;
-    if auction::in_open_lot(&mut *transaction, row.player_id).await? {
+    if auction::in_open_lot(&mut *transaction, league_id, row.player_id).await? {
         return Err(LeaguesError::PlayerOnSale);
     }
     let buyer = state_of(&bidding, row.buyer_club_id)?;
@@ -307,16 +307,19 @@ pub(super) async fn answer_for_absent(
     league_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<usize, LeaguesError> {
-    let pending = offers::pending(&mut *connection, league_id, now).await?;
+    let pending = offers::pending_for_ai(
+        &mut *connection,
+        league_id,
+        now,
+        now - Duration::days(ABSENT_AFTER_DAYS),
+    )
+    .await?;
     if pending.is_empty() {
         return Ok(0);
     }
     let mut bidding = load_bidding(connection, league_id, now).await?;
     let mut answered = 0;
     for row in pending {
-        if !ai_managed(&state_of(&bidding, row.seller_club_id)?, now) {
-            continue;
-        }
         let still_pending = offers::find(&mut *connection, league_id, row.id)
             .await?
             .is_some_and(|current| current.status == PENDING);
@@ -333,7 +336,7 @@ pub(super) async fn answer_for_absent(
             expires_at: row.expires_at,
         };
         let accepted = buyer.balance >= buyer.locked
-            && !auction::in_open_lot(&mut *connection, row.player_id).await?
+            && !auction::in_open_lot(&mut *connection, league_id, row.player_id).await?
             && ai_decides(connection, &mut bidding, league_id, &offer).await?;
         if accepted {
             execute(connection, league_id, row.id, &offer, now).await?;

@@ -19,7 +19,7 @@ use crate::{
         market::{
             AI_SALE_IDLE_MATCHES, AUCTION_CLOSED_FINAL_DAYS, AiBidder, Band, Bid, Capacity, Lot,
             Origin, SALE_HOURS, Wallet, ai_bidding, ai_spending_limit, ai_valuation, daily_lots,
-            minimum_increment, starting_bid,
+            max_asking, minimum_increment, starting_bid,
         },
         matchday::{ABSENT_AFTER_DAYS, AI_FORMATION},
         player::{MAX_AGE, Player, PlayerId},
@@ -306,7 +306,7 @@ async fn sell_idle_players(
             continue;
         };
         let player_id = player.squad.id.as_uuid();
-        if auction::in_open_lot(&mut *connection, player_id).await? {
+        if auction::in_open_lot(&mut *connection, league.id, player_id).await? {
             continue;
         }
         list(
@@ -351,7 +351,7 @@ async fn list(
         closes_at: bidding.now + Duration::hours(SALE_HOURS),
     };
     let id = auction::insert_lot(connection, league.id, &new).await?;
-    let base = player_is_base(connection, player_id).await?;
+    let base = player_is_base(connection, league.id, player_id).await?;
     let open = OpenLot {
         id,
         lot,
@@ -365,9 +365,10 @@ async fn list(
 
 async fn player_is_base(
     connection: &mut PgConnection,
+    league_id: Uuid,
     player_id: Uuid,
 ) -> Result<bool, LeaguesError> {
-    Ok(offers::player_owner(connection, player_id)
+    Ok(offers::player_owner(connection, league_id, player_id)
         .await?
         .is_some_and(|owner| owner.base))
 }
@@ -682,10 +683,13 @@ pub async fn put_on_sale(
         .await?
         .filter(|league| market_open(league, now))
         .ok_or(LeaguesError::MarketClosed)?;
-    if auction::in_open_lot(&mut *transaction, player_id).await? {
+    if auction::in_open_lot(&mut *transaction, league_id, player_id).await? {
         return Err(LeaguesError::PlayerOnSale);
     }
     let player = sellable(&mut transaction, league_id, club_id, player_id).await?;
+    if Money::new(asking) > max_asking(player.squad.player.overall()) {
+        return Err(LeaguesError::AskingTooHigh);
+    }
     let mut bidding = load_bidding(&mut transaction, league_id, now).await?;
     let mut rng = squads::rng()?;
     let lot_id = list(

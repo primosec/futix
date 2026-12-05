@@ -112,7 +112,7 @@
             }
           },
           "429": {
-            "description": "too_many_requests: five failures lock the email for 15 minutes",
+            "description": "too_many_requests: five attempts without success lock the email for 15 minutes; 30 sign-up or sign-in attempts from one address in 15 minutes",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -192,6 +192,16 @@
           },
           "422": {
             "description": "invalid_invite, invalid_email, password_too_short, password_too_long, invalid_display_name, invalid_request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "too_many_requests: 30 sign-up or sign-in attempts from one address in 15 minutes",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5696,7 +5706,7 @@
             "type": "string",
             "format": "password",
             "maxLength": 128,
-            "minLength": 10
+            "minLength": 12
           }
         },
         "additionalProperties": false

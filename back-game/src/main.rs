@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use anyhow::Context;
 use back_game::{
     config::{self, Config},
@@ -15,7 +17,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let pool = db::connect(&config.database_url).await?;
 
-    let state = AppState::new(pool.clone());
+    let state = AppState::new(pool.clone()).trusting(config.trusted_origins);
     let (stop, stopped) = watch::channel(false);
     let scheduler = tokio::spawn(scheduler::run(pool.clone(), state.clock.clone(), stopped));
 
@@ -24,10 +26,13 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("failed to bind {}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, "server listening");
 
-    axum::serve(listener, http::router(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("server error")?;
+    axum::serve(
+        listener,
+        http::router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .context("server error")?;
 
     if stop.send(true).is_err() {
         tracing::warn!("scheduler was already stopped");

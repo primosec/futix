@@ -11,6 +11,7 @@ pub const AI_MAX_UPGRADE: u8 = 6;
 pub const AI_SALE_IDLE_MATCHES: u8 = 10;
 pub const AI_STARTER_SALE_PERCENT: i64 = 150;
 pub const SALE_HOURS: i64 = 24;
+pub const MAX_ASKING_PERCENT: i64 = 300;
 
 const PRICE_CURVE: [(u8, i64); 11] = [
     (50, 50_000),
@@ -106,6 +107,11 @@ pub fn starting_bid(overall: Rating, origin: Origin) -> Money {
         Origin::Foreign => domestic.percent(FOREIGN_PRICE_PERCENT),
     };
     round_price(price)
+}
+
+#[must_use]
+pub fn max_asking(overall: Rating) -> Money {
+    starting_bid(overall, Origin::Domestic).percent(MAX_ASKING_PERCENT)
 }
 
 #[must_use]
@@ -399,7 +405,7 @@ pub fn ai_bidding<C: Copy + PartialEq>(lot: &mut Lot<C>, bidders: &[AiBidder<C>]
 mod tests {
     use super::{
         AiBidder, Band, Bid, BidError, Capacity, Lot, Origin, Wallet, ai_accepts_offer, ai_bidding,
-        ai_spending_limit, ai_valuation, daily_lots, minimum_increment, starting_bid,
+        ai_spending_limit, ai_valuation, daily_lots, max_asking, minimum_increment, starting_bid,
     };
     use crate::domain::{calendar::Weekday, economy::Money, rating::Rating, roster::Role};
 
@@ -432,6 +438,12 @@ mod tests {
         }
         assert_eq!(starting_bid(rating(82), Origin::Domestic), mil(2_600));
         assert_eq!(starting_bid(rating(40), Origin::Domestic), mil(50));
+    }
+
+    #[test]
+    fn the_asking_price_goes_up_to_three_times_the_curve() {
+        assert_eq!(max_asking(rating(80)), mil(6_000));
+        assert_eq!(max_asking(rating(40)), mil(150));
     }
 
     #[test]

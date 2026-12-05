@@ -13,7 +13,9 @@ use super::types::RoleName;
 use crate::{
     domain::account::{DisplayName, Email, Password},
     error::{AppError, Problem},
-    http::session::{Authenticated, JsonBody, cleared_cookie, session_cookie, session_token},
+    http::session::{
+        Authenticated, ClientAddress, JsonBody, cleared_cookie, session_cookie, session_token,
+    },
     services::accounts::{self, CurrentUser, Registration, SignedIn},
     state::AppState,
 };
@@ -27,7 +29,7 @@ pub(super) struct RegisterRequest {
     email: String,
     #[schema(min_length = 2, max_length = 30)]
     display_name: String,
-    #[schema(value_type = String, format = Password, min_length = 10, max_length = 128)]
+    #[schema(value_type = String, format = Password, min_length = 12, max_length = 128)]
     password: SecretString,
 }
 
@@ -68,10 +70,12 @@ impl From<CurrentUser> for UserResponse {
             headers(("set-cookie" = String, description = "Session cookie"))),
         (status = CONFLICT, description = "email_taken", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, description = "invalid_invite, invalid_email, password_too_short, password_too_long, invalid_display_name, invalid_request", body = Problem, content_type = "application/problem+json"),
+        (status = TOO_MANY_REQUESTS, description = "too_many_requests: 30 sign-up or sign-in attempts from one address in 15 minutes", body = Problem, content_type = "application/problem+json"),
     )
 )]
 pub(super) async fn register(
     State(state): State<AppState>,
+    ClientAddress(address): ClientAddress,
     JsonBody(body): JsonBody<RegisterRequest>,
 ) -> Result<Response, AppError> {
     let registration = Registration {
@@ -80,7 +84,7 @@ pub(super) async fn register(
         display_name: DisplayName::parse(&body.display_name)?,
         password: Password::parse(body.password)?,
     };
-    let signed_in = accounts::register(&state.db, registration).await?;
+    let signed_in = accounts::register(&state.db, &state.throttle, address, registration).await?;
     signed_in_response(StatusCode::CREATED, signed_in)
 }
 
@@ -94,14 +98,22 @@ pub(super) async fn register(
             headers(("set-cookie" = String, description = "Session cookie"))),
         (status = UNAUTHORIZED, description = "invalid_credentials", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, description = "invalid_request", body = Problem, content_type = "application/problem+json"),
-        (status = TOO_MANY_REQUESTS, description = "too_many_requests: five failures lock the email for 15 minutes", body = Problem, content_type = "application/problem+json"),
+        (status = TOO_MANY_REQUESTS, description = "too_many_requests: five attempts without success lock the email for 15 minutes; 30 sign-up or sign-in attempts from one address in 15 minutes", body = Problem, content_type = "application/problem+json"),
     )
 )]
 pub(super) async fn login(
     State(state): State<AppState>,
+    ClientAddress(address): ClientAddress,
     JsonBody(body): JsonBody<LoginRequest>,
 ) -> Result<Response, AppError> {
-    let signed_in = accounts::login(&state.db, &state.throttle, &body.email, body.password).await?;
+    let signed_in = accounts::login(
+        &state.db,
+        &state.throttle,
+        address,
+        &body.email,
+        body.password,
+    )
+    .await?;
     signed_in_response(StatusCode::OK, signed_in)
 }
 

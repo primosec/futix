@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (SELECT 1 FROM auction_lots WHERE player_id = $1 AND status = 'open') AS \"open!\"",
+  "query": "\n        SELECT EXISTS (\n            SELECT 1 FROM auction_lots WHERE league_id = $1 AND player_id = $2 AND status = 'open'\n        ) AS \"open!\"\n        ",
   "describe": {
     "columns": [
       {
@@ -12,6 +12,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -19,5 +20,5 @@
       null
     ]
   },
-  "hash": "99f726adec140af3b024d1e55195f9fa5c3a529b5b87049f78366d25fc63b6ef"
+  "hash": "7e362a55f0ed250cd04b1f3c21e5edf45993e33a8abb4f9eaaffd11d164469a0"
 }

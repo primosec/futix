@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT club_id, catalog_player_id IS NULL AS \"base!\" FROM players WHERE id = $1",
+  "query": "\n        SELECT club_id, catalog_player_id IS NULL AS \"base!\"\n        FROM players\n        WHERE league_id = $1 AND id = $2\n        ",
   "describe": {
     "columns": [
       {
@@ -23,6 +23,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -31,5 +32,5 @@
       null
     ]
   },
-  "hash": "15a24c8376c84dff0122ca7aa7eaea33df95a888c0d9ffad014df1c3a00c090f"
+  "hash": "c82d1f97fc85142d38da719f16aa671c114c3a3890dec35be9c2e0942bb873e9"
 }

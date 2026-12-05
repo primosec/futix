@@ -45,7 +45,7 @@ A API sobe em `http://127.0.0.1:8080`:
 | `GET /healthz` | `200 {"status":"ok"}` se o processo está vivo |
 | `GET /readyz` | `200 {"status":"ready"}` se o banco responde; `503` em `application/problem+json` se não |
 | `POST /v1/auth/register` | Cadastro com o código do convite, e-mail, nome do técnico e senha; já entra logado (`201` + cookie de sessão) |
-| `POST /v1/auth/login` | Entra com e-mail e senha (`200` + cookie); 5 erros seguidos bloqueiam o e-mail por 15 minutos (`429`) |
+| `POST /v1/auth/login` | Entra com e-mail e senha (`200` + cookie); 5 tentativas sem sucesso bloqueiam o e-mail por 15 minutos, e 30 tentativas de login ou cadastro bloqueiam o endereço por 15 minutos (`429`) |
 | `POST /v1/auth/logout` | Encerra a sessão (`204`) |
 | `GET /v1/me` | Usuário logado |
 | `GET /v1/me/trophies` | Galeria do técnico logado: os títulos de todas as ligas, com o clube em que cada um foi ganho |
@@ -86,6 +86,8 @@ A API sobe em `http://127.0.0.1:8080`:
 | `POST /v1/leagues/{id}/offers/{offer_id}/cancel` | O comprador retira a oferta pendente |
 
 Erros em `application/problem+json`, com um `code` estável (ex.: `invalid_invite`, `email_taken`, `league_full`, `unsupported_league`) e o `request_id` da requisição. A sessão fica no cookie `__Host-sid` (HttpOnly, Secure, SameSite=Lax).
+
+Escritas (POST, PUT, DELETE) vindas de outro site são recusadas com `403 cross_origin`, pelos cabeçalhos `Sec-Fetch-Site` e `Origin`; origens extras confiáveis (por exemplo, o Vite em outra porta) vão em `APP_TRUSTED_ORIGINS`. Toda resposta leva `nosniff`, `no-store`, `Referrer-Policy`, CSP sem conteúdo ativo e proibição de iframe, e vai compactada em gzip quando o cliente aceita. A senha tem de 12 a 128 caracteres.
 
 ## Contrato da API (OpenAPI)
 

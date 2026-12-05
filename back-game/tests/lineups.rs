@@ -288,6 +288,16 @@ async fn the_lineup_locks_at_seven_and_the_ai_takes_over_after_three_days_away()
     matchdays::run_due(pool, at("2026-11-09T03:01:00Z"))
         .await
         .expect("season start");
+    let discarded = send(
+        &app(&setup.db, "2026-11-09T12:00:00Z"),
+        Method::GET,
+        &setup.lineup_path(&setup.club),
+        Some(&setup.coach),
+        None,
+    )
+    .await;
+    assert_eq!(discarded.status, StatusCode::OK);
+    assert_eq!(discarded.body["saved"], false);
     let locked = setup.save("2026-11-09T22:30:00Z", lineup.clone()).await;
     assert_eq!(locked.status, StatusCode::CONFLICT);
     assert_eq!(locked.body["code"], "lineup_locked");

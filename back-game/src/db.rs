@@ -12,6 +12,11 @@ const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(3);
 const IDLE_TIMEOUT: Duration = Duration::from_mins(10);
 const MAX_LIFETIME: Duration = Duration::from_mins(30);
 const APPLICATION_NAME: &str = "back-game";
+const SESSION_SETTINGS: [(&str, &str); 3] = [
+    ("statement_timeout", "5s"),
+    ("lock_timeout", "2s"),
+    ("idle_in_transaction_session_timeout", "15s"),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
@@ -24,7 +29,8 @@ pub enum DbError {
 pub async fn connect(url: &SecretString) -> Result<PgPool, DbError> {
     let options = PgConnectOptions::from_str(url.expose_secret())
         .map_err(|_| DbError::InvalidUrl)?
-        .application_name(APPLICATION_NAME);
+        .application_name(APPLICATION_NAME)
+        .options(SESSION_SETTINGS);
 
     PgPoolOptions::new()
         .max_connections(MAX_CONNECTIONS)

@@ -96,3 +96,19 @@ pub async fn delete(executor: impl PgExecutor<'_>, token_hash: &[u8]) -> Result<
         .await
         .map(|_| ())
 }
+
+pub async fn delete_expired(
+    executor: impl PgExecutor<'_>,
+    idle_days: i32,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query!(
+        r#"
+        DELETE FROM sessions
+        WHERE expires_at <= now() OR last_seen_at <= now() - make_interval(days => $1)
+        "#,
+        idle_days,
+    )
+    .execute(executor)
+    .await
+    .map(|result| result.rows_affected())
+}

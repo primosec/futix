@@ -85,6 +85,8 @@ pub enum LeaguesError {
     MarketClosed,
     #[error("the player is on sale")]
     PlayerOnSale,
+    #[error("the asking price is above the limit for the player")]
+    AskingTooHigh,
     #[error("the player has no club")]
     PlayerWithoutClub,
     #[error("the club already made an offer for this player")]

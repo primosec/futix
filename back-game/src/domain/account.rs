@@ -3,7 +3,7 @@ use std::fmt;
 use secrecy::{ExposeSecret, SecretString};
 
 pub const MAX_EMAIL_LENGTH: usize = 254;
-pub const MIN_PASSWORD_CHARS: usize = 10;
+pub const MIN_PASSWORD_CHARS: usize = 12;
 pub const MAX_PASSWORD_CHARS: usize = 128;
 pub const MIN_DISPLAY_NAME_CHARS: usize = 2;
 pub const MAX_DISPLAY_NAME_CHARS: usize = 30;
@@ -161,14 +161,16 @@ mod tests {
     }
 
     #[test]
-    fn passwords_need_ten_to_one_hundred_twenty_eight_characters() {
+    fn passwords_need_twelve_to_one_hundred_twenty_eight_characters() {
         let password = |raw: &str| Password::parse(SecretString::from(raw.to_owned()));
-        assert_eq!(
-            password("curta").map(|_| ()),
-            Err(AccountError::PasswordTooShort)
-        );
-        assert!(password("senha-boa-1").is_ok());
-        assert!(password("ãéíõúçãéíõ").is_ok());
+        for short in ["curta", "senha-boa-1"] {
+            assert_eq!(
+                password(short).map(|_| ()),
+                Err(AccountError::PasswordTooShort)
+            );
+        }
+        assert!(password("senha-boa-12").is_ok());
+        assert!(password("ãéíõúçãéíõúç").is_ok());
         assert_eq!(
             password(&"x".repeat(129)).map(|_| ()),
             Err(AccountError::PasswordTooLong)

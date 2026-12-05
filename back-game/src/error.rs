@@ -47,6 +47,8 @@ pub enum AppError {
     Unauthorized(&'static str),
     #[error("forbidden")]
     Forbidden,
+    #[error("cross origin request")]
+    CrossOrigin,
     #[error("conflict: {0}")]
     Conflict(&'static str),
     #[error("unprocessable: {0}")]
@@ -65,7 +67,7 @@ impl AppError {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
-            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::CrossOrigin => StatusCode::FORBIDDEN,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
@@ -80,6 +82,7 @@ impl AppError {
             Self::Unavailable => "unavailable",
             Self::Unauthorized(code) | Self::Conflict(code) | Self::Unprocessable(code) => code,
             Self::Forbidden => "forbidden",
+            Self::CrossOrigin => "cross_origin",
             Self::TooManyRequests => "too_many_requests",
             Self::Rejected(_) => "invalid_request",
             Self::Internal(_) => "internal",
@@ -119,9 +122,10 @@ impl From<AccountsError> for AppError {
             AccountsError::InvalidCredentials => Self::Unauthorized("invalid_credentials"),
             AccountsError::TooManyAttempts => Self::TooManyRequests,
             AccountsError::Forbidden => Self::Forbidden,
-            AccountsError::Security(_) | AccountsError::Task(_) | AccountsError::Database(_) => {
-                Self::Internal(error.into())
-            }
+            AccountsError::Security(_)
+            | AccountsError::Task(_)
+            | AccountsError::Hashing(_)
+            | AccountsError::Database(_) => Self::Internal(error.into()),
         }
     }
 }
@@ -153,6 +157,7 @@ impl From<LeaguesError> for AppError {
             LeaguesError::LotClosed => Self::Conflict("lot_closed"),
             LeaguesError::MarketClosed => Self::Conflict("market_closed"),
             LeaguesError::PlayerOnSale => Self::Conflict("player_on_sale"),
+            LeaguesError::AskingTooHigh => Self::Unprocessable("asking_price_too_high"),
             LeaguesError::PlayerWithoutClub => Self::Conflict("player_without_club"),
             LeaguesError::OfferExists => Self::Conflict("offer_exists"),
             LeaguesError::OfferClosed => Self::Conflict("offer_closed"),

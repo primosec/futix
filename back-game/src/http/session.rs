@@ -1,6 +1,14 @@
+use std::{
+    convert::Infallible,
+    future::{self, Future},
+    net::{IpAddr, SocketAddr},
+};
+
 use axum::{
     Json,
-    extract::{FromRequest, FromRequestParts, Query, Request, rejection::JsonRejection},
+    extract::{
+        ConnectInfo, FromRequest, FromRequestParts, Query, Request, rejection::JsonRejection,
+    },
     http::{HeaderMap, HeaderValue, header, request::Parts},
 };
 use serde::de::DeserializeOwned;
@@ -47,6 +55,23 @@ impl FromRequestParts<AppState> for Administrator {
         } else {
             Err(AppError::Forbidden)
         }
+    }
+}
+
+pub struct ClientAddress(pub Option<IpAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientAddress {
+    type Rejection = Infallible;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
+        let address = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(address)| address.ip());
+        future::ready(Ok(Self(address)))
     }
 }
 
