@@ -232,6 +232,13 @@ pub async fn logout(pool: &PgPool, token: &str) -> Result<(), AccountsError> {
     Ok(())
 }
 
+#[tracing::instrument(skip_all, fields(user_id = %user.id))]
+pub async fn logout_everywhere(pool: &PgPool, user: &CurrentUser) -> Result<u64, AccountsError> {
+    let ended = sessions::delete_for_user(pool, user.id).await?;
+    tracing::info!(sessions = ended, "signed out everywhere");
+    Ok(ended)
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Purged {
     pub sessions: u64,

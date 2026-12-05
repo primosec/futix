@@ -91,17 +91,23 @@ pub async fn run_due(pool: &PgPool, now: DateTime<Utc>) -> Result<Tick, Schedule
         match start_season(pool, league_id, now).await {
             Ok(true) => tick.seasons_started += 1,
             Ok(false) => {}
-            Err(error) => tracing::error!(%league_id, error = ?error, "season start failed"),
+            Err(error) => {
+                tracing::error!(%league_id, error = %crate::telemetry::causes(&error), "season start failed");
+            }
         }
     }
     let days = i16::try_from(season_days()).map_err(|_| SchedulerError::Schedule)?;
-    for league_id in seasons::playing_leagues(pool, days).await? {
+    for league in seasons::playing_leagues(pool, days).await? {
+        if schedule::kickoff(league.next_day).is_none_or(|kickoff| kickoff > now) {
+            continue;
+        }
+        let league_id = league.id;
         loop {
             match play_next_day(pool, league_id, now).await {
                 Ok(true) => tick.days_played += 1,
                 Ok(false) => break,
                 Err(error) => {
-                    tracing::error!(%league_id, error = ?error, "matchday failed");
+                    tracing::error!(%league_id, error = %crate::telemetry::causes(&error), "matchday failed");
                     break;
                 }
             }

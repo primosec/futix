@@ -94,7 +94,7 @@ pub(super) async fn register(
     tag = "auth",
     request_body = LoginRequest,
     responses(
-        (status = OK, description = "Signed in", body = UserResponse,
+        (status = OK, description = "Signed in; a session cookie sent with the request is ended", body = UserResponse,
             headers(("set-cookie" = String, description = "Session cookie"))),
         (status = UNAUTHORIZED, description = "invalid_credentials", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, description = "invalid_request", body = Problem, content_type = "application/problem+json"),
@@ -104,6 +104,7 @@ pub(super) async fn register(
 pub(super) async fn login(
     State(state): State<AppState>,
     ClientAddress(address): ClientAddress,
+    headers: HeaderMap,
     JsonBody(body): JsonBody<LoginRequest>,
 ) -> Result<Response, AppError> {
     let signed_in = accounts::login(
@@ -114,6 +115,9 @@ pub(super) async fn login(
         body.password,
     )
     .await?;
+    if let Some(previous) = session_token(&headers) {
+        accounts::logout(&state.db, &previous).await?;
+    }
     signed_in_response(StatusCode::OK, signed_in)
 }
 
@@ -133,6 +137,30 @@ pub(super) async fn logout(
     if let Some(token) = session_token(&headers) {
         accounts::logout(&state.db, &token).await?;
     }
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, cleared_cookie()?)],
+    )
+        .into_response())
+}
+
+#[utoipa::path(
+    post,
+    path = "/auth/logout-all",
+    operation_id = "logout_everywhere",
+    tag = "auth",
+    security(("session" = [])),
+    responses(
+        (status = NO_CONTENT, description = "Every session of the user ends, on every device; the session cookie is cleared",
+            headers(("set-cookie" = String, description = "Expired session cookie"))),
+        (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub(super) async fn logout_everywhere(
+    State(state): State<AppState>,
+    Authenticated(user): Authenticated,
+) -> Result<Response, AppError> {
+    accounts::logout_everywhere(&state.db, &user).await?;
     Ok((
         StatusCode::NO_CONTENT,
         [(header::SET_COOKIE, cleared_cookie()?)],

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT (\n            EXISTS (\n                SELECT 1 FROM auction_lots\n                WHERE league_id = $1 AND status = 'open' AND closes_at <= $2\n            )\n            OR EXISTS (\n                SELECT 1\n                FROM transfer_offers o\n                JOIN clubs s ON s.id = o.seller_club_id\n                LEFT JOIN users u ON u.id = s.coach_id\n                WHERE o.league_id = $1 AND o.status = 'pending'\n                  AND (\n                      o.expires_at <= $2\n                      OR (\n                          $3::timestamptz IS NOT NULL\n                          AND (s.coach_id IS NULL OR u.last_seen_at IS NULL OR u.last_seen_at < $3)\n                      )\n                  )\n            )\n        ) AS \"due!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "due!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e99e5321d1f50a3f7d893610283053d3a45c1315852e5b6f06d1009e10bf5dad"
+}

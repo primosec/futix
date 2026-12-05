@@ -504,6 +504,13 @@ pub async fn update_players(
             condition, injured_for, xp, idle_matches, academy_seasons
         )
         WHERE p.league_id = $1 AND p.id = u.id
+          AND (
+              p.age, p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa, p.fisico,
+              p.goleiro, p.condition, p.injured_for, p.xp, p.idle_matches, p.academy_seasons
+          ) IS DISTINCT FROM (
+              u.age, u.velocidade, u.finalizacao, u.passe, u.drible, u.defesa, u.fisico,
+              u.goleiro, u.condition, u.injured_for, u.xp, u.idle_matches, u.academy_seasons
+          )
         "#,
         league_id,
         &ids,

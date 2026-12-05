@@ -127,7 +127,7 @@ pub async fn club_states(
 }
 
 pub async fn day_opened(
-    connection: &mut PgConnection,
+    executor: impl PgExecutor<'_>,
     season_id: Uuid,
     day: NaiveDate,
 ) -> Result<bool, sqlx::Error> {
@@ -136,7 +136,44 @@ pub async fn day_opened(
         season_id,
         day,
     )
-    .fetch_one(connection)
+    .fetch_one(executor)
+    .await
+}
+
+pub async fn market_due(
+    executor: impl PgExecutor<'_>,
+    league_id: Uuid,
+    now: DateTime<Utc>,
+    absent_since: Option<DateTime<Utc>>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT (
+            EXISTS (
+                SELECT 1 FROM auction_lots
+                WHERE league_id = $1 AND status = 'open' AND closes_at <= $2
+            )
+            OR EXISTS (
+                SELECT 1
+                FROM transfer_offers o
+                JOIN clubs s ON s.id = o.seller_club_id
+                LEFT JOIN users u ON u.id = s.coach_id
+                WHERE o.league_id = $1 AND o.status = 'pending'
+                  AND (
+                      o.expires_at <= $2
+                      OR (
+                          $3::timestamptz IS NOT NULL
+                          AND (s.coach_id IS NULL OR u.last_seen_at IS NULL OR u.last_seen_at < $3)
+                      )
+                  )
+            )
+        ) AS "due!"
+        "#,
+        league_id,
+        now,
+        absent_since,
+    )
+    .fetch_one(executor)
     .await
 }
 

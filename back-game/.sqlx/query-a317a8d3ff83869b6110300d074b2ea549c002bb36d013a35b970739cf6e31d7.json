@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE players p\n        SET age = u.age, velocidade = u.velocidade, finalizacao = u.finalizacao, passe = u.passe,\n            drible = u.drible, defesa = u.defesa, fisico = u.fisico, goleiro = u.goleiro,\n            condition = u.condition, injured_for = u.injured_for, xp = u.xp,\n            idle_matches = u.idle_matches, academy_seasons = u.academy_seasons, updated_at = now()\n        FROM UNNEST(\n            $2::uuid[], $3::int2[], $4::int2[], $5::int2[], $6::int2[], $7::int2[], $8::int2[],\n            $9::int2[], $10::int2[], $11::int2[], $12::int2[], $13::int4[], $14::int2[], $15::int2[]\n        ) AS u (\n            id, age, velocidade, finalizacao, passe, drible, defesa, fisico, goleiro,\n            condition, injured_for, xp, idle_matches, academy_seasons\n        )\n        WHERE p.league_id = $1 AND p.id = u.id\n          AND (\n              p.age, p.velocidade, p.finalizacao, p.passe, p.drible, p.defesa, p.fisico,\n              p.goleiro, p.condition, p.injured_for, p.xp, p.idle_matches, p.academy_seasons\n          ) IS DISTINCT FROM (\n              u.age, u.velocidade, u.finalizacao, u.passe, u.drible, u.defesa, u.fisico,\n              u.goleiro, u.condition, u.injured_for, u.xp, u.idle_matches, u.academy_seasons\n          )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int2Array",
+        "Int4Array",
+        "Int2Array",
+        "Int2Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a317a8d3ff83869b6110300d074b2ea549c002bb36d013a35b970739cf6e31d7"
+}

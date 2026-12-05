@@ -17,6 +17,7 @@ use back_game::{
     domain::account::Role,
     services::{
         accounts,
+        leagues::MAX_OWNED_LEAGUES,
         throttle::{MAX_ADDRESS_ATTEMPTS, MAX_FAILURES},
     },
 };
@@ -24,7 +25,7 @@ use serde_json::json;
 use tokio::task::JoinSet;
 use tower::ServiceExt;
 
-use common::{Reply, database, invite, raw, send, signed_up};
+use common::{Reply, SEEDED_LEAGUE, database, invite, raw, seed_catalog, send, signed_up};
 
 const PASSWORD: &str = "senha-forte-123";
 
@@ -312,5 +313,106 @@ async fn expired_sessions_and_unused_invites_are_purged() {
         accounts::purge_expired(&db.pool).await.expect("purge"),
         accounts::Purged::default()
     );
+    db.finish().await;
+}
+
+async fn login(app: &Router, email: &str, previous: Option<&str>) -> Reply {
+    send(
+        app,
+        Method::POST,
+        "/v1/auth/login",
+        previous,
+        Some(json!({"email": email, "password": PASSWORD})),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn signing_in_again_ends_the_old_session_and_one_can_leave_every_device() {
+    let db = database().await;
+    let app = db.app();
+    let first = signed_up(&db, &app, "tecnico@exemplo.com", Role::Player).await;
+    let rotated = login(&app, "tecnico@exemplo.com", Some(&first)).await;
+    assert_eq!(rotated.status, StatusCode::OK);
+    let second = rotated.session().expect("a new session");
+    assert_ne!(second, first);
+    let old = send(&app, Method::GET, "/v1/me", Some(&first), None).await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+
+    let phone = login(&app, "tecnico@exemplo.com", None)
+        .await
+        .session()
+        .expect("another device");
+    let other = signed_up(&db, &app, "outro@exemplo.com", Role::Player).await;
+    let everywhere = send(
+        &app,
+        Method::POST,
+        "/v1/auth/logout-all",
+        Some(&second),
+        None,
+    )
+    .await;
+    assert_eq!(everywhere.status, StatusCode::NO_CONTENT);
+    assert!(everywhere.set_cookie().contains("Max-Age=0"));
+    for (session, expected) in [
+        (&second, StatusCode::UNAUTHORIZED),
+        (&phone, StatusCode::UNAUTHORIZED),
+        (&other, StatusCode::OK),
+    ] {
+        let me = send(&app, Method::GET, "/v1/me", Some(session), None).await;
+        assert_eq!(me.status, expected);
+    }
+    let anonymous = send(&app, Method::POST, "/v1/auth/logout-all", None, None).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    db.finish().await;
+}
+
+#[tokio::test]
+async fn a_player_owns_a_limited_number_of_leagues_and_the_admin_does_not() {
+    let db = database().await;
+    seed_catalog(&db.pool).await;
+    let app = db.app();
+    let owner = signed_up(&db, &app, "dono@exemplo.com", Role::Player).await;
+    let admin = signed_up(&db, &app, "admin@exemplo.com", Role::Admin).await;
+    let create = |session: String, name: String| {
+        let app = app.clone();
+        async move {
+            send(
+                &app,
+                Method::POST,
+                "/v1/leagues",
+                Some(&session),
+                Some(json!({"name": name, "mode": "real", "source_league": SEEDED_LEAGUE})),
+            )
+            .await
+        }
+    };
+    let mut created = Vec::new();
+    for number in 0..MAX_OWNED_LEAGUES {
+        let reply = create(owner.clone(), format!("Liga {number}")).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+        created.push(reply.body["id"].as_str().expect("league id").to_owned());
+    }
+    let refused = create(owner.clone(), "Liga Demais".to_owned()).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(refused.body["code"], "league_limit");
+
+    let first = created.first().expect("a league");
+    let closed = send(
+        &app,
+        Method::DELETE,
+        &format!("/v1/leagues/{first}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(closed.status, StatusCode::NO_CONTENT);
+    let again = create(owner.clone(), "Liga Nova".to_owned()).await;
+    assert_eq!(again.status, StatusCode::CREATED, "{}", again.body);
+
+    for number in 0..=MAX_OWNED_LEAGUES {
+        let reply = create(admin.clone(), format!("Teste {number}")).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    }
     db.finish().await;
 }

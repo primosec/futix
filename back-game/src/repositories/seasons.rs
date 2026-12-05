@@ -311,13 +311,20 @@ pub async fn starting_leagues(
     .await
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayingLeague {
+    pub id: Uuid,
+    pub next_day: NaiveDate,
+}
+
 pub async fn playing_leagues(
     executor: impl PgExecutor<'_>,
     season_days: i16,
-) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar!(
+) -> Result<Vec<PlayingLeague>, sqlx::Error> {
+    sqlx::query_as!(
+        PlayingLeague,
         r#"
-        SELECT l.id
+        SELECT l.id, (s.starts_on + s.days_played::int4) AS "next_day!"
         FROM leagues l
         JOIN seasons s ON s.league_id = l.id
         WHERE l.status = 'season'

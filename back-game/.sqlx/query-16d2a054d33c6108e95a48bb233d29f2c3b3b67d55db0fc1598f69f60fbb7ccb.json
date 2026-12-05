@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO match_lineups (\n            match_id, side, league_id, club_id, formation, tactic, starters, bench, picked_by\n        )\n        SELECT\n            row.match_id, row.side, $1, row.club_id, row.formation, row.tactic,\n            row.starters, row.bench, row.picked_by\n        FROM jsonb_to_recordset($2::text::jsonb) AS row (\n            match_id uuid, side text, club_id uuid, formation text, tactic text,\n            starters uuid[], bench uuid[], picked_by text\n        )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "16d2a054d33c6108e95a48bb233d29f2c3b3b67d55db0fc1598f69f60fbb7ccb"
+}

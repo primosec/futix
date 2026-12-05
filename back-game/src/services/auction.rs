@@ -65,6 +65,7 @@ pub(super) struct Bidding {
 struct OpenLot {
     id: Uuid,
     lot: Lot<Uuid>,
+    origin: Origin,
     player: Player,
     base: bool,
     seller_division: Option<i16>,
@@ -87,13 +88,13 @@ pub async fn run_due(pool: &PgPool, now: DateTime<Utc>) -> Result<AuctionTick, L
                 tick.offers_answered += answered;
             }
             Err(error) => {
-                tracing::error!(league_id = %league.id, error = ?error, "closing the market failed");
+                tracing::error!(league_id = %league.id, error = %crate::telemetry::causes(&error), "closing the market failed");
             }
         }
         match open_day(pool, &league, now).await {
             Ok(opened) => tick.lots_opened += opened,
             Err(error) => {
-                tracing::error!(league_id = %league.id, error = ?error, "opening lots failed");
+                tracing::error!(league_id = %league.id, error = %crate::telemetry::causes(&error), "opening lots failed");
             }
         }
     }
@@ -122,6 +123,10 @@ async fn close_due(
     now: DateTime<Utc>,
 ) -> Result<(usize, usize, usize), LeaguesError> {
     let league_id = league.id;
+    let absent_since = market_open(league, now).then(|| now - Duration::days(ABSENT_AFTER_DAYS));
+    if !auction::market_due(pool, league_id, now, absent_since).await? {
+        return Ok((0, 0, 0));
+    }
     let mut transaction = pool.begin().await?;
     auction::lock_league(&mut transaction, league_id).await?;
     let due = auction::due_lots(&mut transaction, league_id, now).await?;
@@ -211,9 +216,12 @@ async fn open_day(
         .and_then(schedule::day_start)
         .ok_or(LeaguesError::Schedule)?;
 
+    if auction::day_opened(pool, league.season_id, today).await? {
+        return Ok(0);
+    }
     let mut transaction = pool.begin().await?;
     auction::lock_league(&mut transaction, league.id).await?;
-    if auction::day_opened(&mut transaction, league.season_id, today).await? {
+    if auction::day_opened(&mut *transaction, league.season_id, today).await? {
         return Ok(0);
     }
     let domestic: Vec<String> = setup::pyramid(&league.source_league).map_or_else(
@@ -264,6 +272,7 @@ async fn open_day(
                 None,
                 None,
             ),
+            origin,
             player,
             base,
             seller_division: None,
@@ -355,6 +364,7 @@ async fn list(
     let open = OpenLot {
         id,
         lot,
+        origin: Origin::Domestic,
         player,
         base,
         seller_division: Some(seller_division),
@@ -495,7 +505,7 @@ async fn ai_round(
     bidding: &mut Bidding,
     rng: &mut ChaCha8Rng,
 ) -> Result<(), LeaguesError> {
-    let starting = open.lot.starting_bid();
+    let reference = starting_bid(open.player.overall(), open.origin);
     let mut bidders: Vec<AiBidder<Uuid>> = bidding
         .states
         .iter()
@@ -511,7 +521,7 @@ async fn ai_round(
                         .map(|upgrade| (role, upgrade))
                 })?;
             let wallet = Wallet::holding(Money::new(state.balance), Money::new(state.locked));
-            let ceiling = ai_valuation(starting, role, upgrade).min(ai_spending_limit(wallet));
+            let ceiling = ai_valuation(reference, role, upgrade).min(ai_spending_limit(wallet));
             Some(AiBidder {
                 club: state.id,
                 ceiling,
@@ -777,6 +787,11 @@ pub async fn bid(
     let open = OpenLot {
         id: lot_id,
         lot,
+        origin: if row.origin == FOREIGN {
+            Origin::Foreign
+        } else {
+            Origin::Domestic
+        },
         player: lot_player(&row.player)?,
         base,
         seller_division,

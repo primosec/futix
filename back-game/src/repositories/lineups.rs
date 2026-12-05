@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use serde::Serialize;
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
@@ -18,7 +19,7 @@ pub struct CoachLineupRow {
     pub coach_seen_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PlayedLineup {
     pub match_id: Uuid,
     pub side: &'static str,
@@ -114,30 +115,30 @@ pub async fn record_played(
     league_id: Uuid,
     lineups: &[PlayedLineup],
 ) -> Result<u64, sqlx::Error> {
-    let mut inserted = 0;
-    for lineup in lineups {
-        let result = sqlx::query!(
-            r#"
-            INSERT INTO match_lineups (
-                match_id, side, league_id, club_id, formation, tactic, starters, bench, picked_by
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            "#,
-            lineup.match_id,
-            lineup.side,
-            league_id,
-            lineup.club_id,
-            lineup.formation,
-            lineup.tactic,
-            &lineup.starters,
-            &lineup.bench,
-            lineup.picked_by,
-        )
-        .execute(&mut *connection)
-        .await?;
-        inserted += result.rows_affected();
+    if lineups.is_empty() {
+        return Ok(0);
     }
-    Ok(inserted)
+    let rows =
+        serde_json::to_string(lineups).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    sqlx::query!(
+        r#"
+        INSERT INTO match_lineups (
+            match_id, side, league_id, club_id, formation, tactic, starters, bench, picked_by
+        )
+        SELECT
+            row.match_id, row.side, $1, row.club_id, row.formation, row.tactic,
+            row.starters, row.bench, row.picked_by
+        FROM jsonb_to_recordset($2::text::jsonb) AS row (
+            match_id uuid, side text, club_id uuid, formation text, tactic text,
+            starters uuid[], bench uuid[], picked_by text
+        )
+        "#,
+        league_id,
+        rows,
+    )
+    .execute(connection)
+    .await
+    .map(|result| result.rows_affected())
 }
 
 pub async fn locked(

@@ -26,7 +26,7 @@ O script cria:
 |---|---|
 | Banco `gamefut` | UTF-8, ordenação em português (ICU `pt-BR`), fuso UTC |
 | `gamefut_migrator` | Dono do schema. Roda as migrations. |
-| `gamefut_app` | Usado pela aplicação. Só lê e escreve dados, com timeouts. |
+| `gamefut_app` | Usado pela aplicação. Só lê e escreve dados, com timeouts. Na tabela de controle das migrations (`_sqlx_migrations`), só lê. |
 | `listen_addresses` | `localhost`: ninguém da rede consegue se conectar |
 
 ## Ligar e desligar

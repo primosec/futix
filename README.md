@@ -47,6 +47,7 @@ A API sobe em `http://127.0.0.1:8080`:
 | `POST /v1/auth/register` | Cadastro com o código do convite, e-mail, nome do técnico e senha; já entra logado (`201` + cookie de sessão) |
 | `POST /v1/auth/login` | Entra com e-mail e senha (`200` + cookie); 5 tentativas sem sucesso bloqueiam o e-mail por 15 minutos, e 30 tentativas de login ou cadastro bloqueiam o endereço por 15 minutos (`429`) |
 | `POST /v1/auth/logout` | Encerra a sessão (`204`) |
+| `POST /v1/auth/logout-all` | Encerra todas as sessões do usuário, em todos os aparelhos (`204`) |
 | `GET /v1/me` | Usuário logado |
 | `GET /v1/me/trophies` | Galeria do técnico logado: os títulos de todas as ligas, com o clube em que cada um foi ganho |
 | `POST /v1/invites` | Cria um convite (só administrador) |
@@ -54,7 +55,7 @@ A API sobe em `http://127.0.0.1:8080`:
 | `GET /v1/catalog/leagues/{league}/teams` | Times de uma liga da base, do mais forte para o mais fraco |
 | `GET /v1/editor/players`, `POST /v1/editor/players` | Editor de jogadores (só administrador): busca no catálogo por parte do nome, liga e time (`limit` até 100, `offset`); cria um jogador do zero, com teto opcional e ficha opcional |
 | `GET /v1/editor/players/{player_id}`, `PUT`, `DELETE` | Um jogador do catálogo com o teto e quantas ligas já têm cópia; troca todos os dados de uma vez; exclui só o criado no editor que nenhuma liga copiou |
-| `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga (nome, modo `real` ou `base` e liga de origem) com Série A e Série B de 20 clubes e devolve o código |
+| `GET /v1/leagues`, `POST /v1/leagues` | Ligas do usuário; cria uma liga (nome, modo `real` ou `base` e liga de origem) com Série A e Série B de 20 clubes e devolve o código; cada jogador é dono de até 3 ligas (`409 league_limit`) |
 | `POST /v1/leagues/join` | Entra numa liga pelo código |
 | `GET /v1/leagues/{id}` | Uma liga (só para quem é membro), com o estado e, depois da montagem, o número da temporada, o início da preparação e a segunda da estreia |
 | `DELETE /v1/leagues/{id}` | O criador encerra a liga: ela é apagada com clubes, jogadores, temporadas, jogos, mercado, cofre e títulos |

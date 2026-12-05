@@ -112,3 +112,13 @@ pub async fn delete_expired(
     .await
     .map(|result| result.rows_affected())
 }
+
+pub async fn delete_for_user(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user_id)
+        .execute(executor)
+        .await
+        .map(|result| result.rows_affected())
+}

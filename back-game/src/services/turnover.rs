@@ -81,7 +81,9 @@ pub async fn run_due(pool: &PgPool, now: DateTime<Utc>) -> Result<usize, Leagues
         match turn(pool, league_id, now).await {
             Ok(true) => turned += 1,
             Ok(false) => {}
-            Err(error) => tracing::error!(%league_id, error = ?error, "season turnover failed"),
+            Err(error) => {
+                tracing::error!(%league_id, error = %crate::telemetry::causes(&error), "season turnover failed");
+            }
         }
     }
     Ok(turned)

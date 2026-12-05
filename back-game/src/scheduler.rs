@@ -31,7 +31,7 @@ pub async fn run(pool: PgPool, clock: Arc<dyn Clock>, mut shutdown: watch::Recei
                         offers_answered = tick.offers_answered,
                         "auction tick"
                     ),
-                    Err(error) => tracing::error!(error = ?error, "auction tick failed"),
+                    Err(error) => tracing::error!(error = %crate::telemetry::causes(&error), "auction tick failed"),
                 }
                 match matchdays::run_due(&pool, clock.now()).await {
                     Ok(tick) if tick.is_idle() => {}
@@ -40,12 +40,12 @@ pub async fn run(pool: PgPool, clock: Arc<dyn Clock>, mut shutdown: watch::Recei
                         days_played = tick.days_played,
                         "scheduler tick"
                     ),
-                    Err(error) => tracing::error!(error = ?error, "scheduler tick failed"),
+                    Err(error) => tracing::error!(error = %crate::telemetry::causes(&error), "scheduler tick failed"),
                 }
                 match turnover::run_due(&pool, clock.now()).await {
                     Ok(0) => {}
                     Ok(seasons_turned) => tracing::info!(seasons_turned, "turnover tick"),
-                    Err(error) => tracing::error!(error = ?error, "turnover tick failed"),
+                    Err(error) => tracing::error!(error = %crate::telemetry::causes(&error), "turnover tick failed"),
                 }
             }
             _ = purge.tick() => {
@@ -56,7 +56,7 @@ pub async fn run(pool: PgPool, clock: Arc<dyn Clock>, mut shutdown: watch::Recei
                         invites = purged.invites,
                         "expired access purged"
                     ),
-                    Err(error) => tracing::error!(error = ?error, "purge failed"),
+                    Err(error) => tracing::error!(error = %crate::telemetry::causes(&error), "purge failed"),
                 }
             }
             changed = shutdown.changed() => {

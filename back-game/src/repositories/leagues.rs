@@ -157,6 +157,18 @@ pub async fn list_for_member(
     .await
 }
 
+pub async fn owned_count(
+    executor: impl PgExecutor<'_>,
+    owner_id: Uuid,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "owned!" FROM leagues WHERE owner_id = $1"#,
+        owner_id,
+    )
+    .fetch_one(executor)
+    .await
+}
+
 pub async fn lock(
     connection: &mut PgConnection,
     league_id: Uuid,

@@ -270,11 +270,6 @@ async fn a_player_nobody_bids_for_stays_at_the_club() {
         .await;
     assert_eq!(greedy.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(greedy.body["code"], "asking_price_too_high");
-    sqlx::query("UPDATE clubs SET balance = 0 WHERE league_id = $1::uuid AND coach_id IS NULL")
-        .bind(&market.id)
-        .execute(&market.db.pool)
-        .await
-        .expect("the ai clubs have no money");
     let listed = market
         .sell(
             &market.seller,

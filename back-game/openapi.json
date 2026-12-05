@@ -74,7 +74,7 @@
         },
         "responses": {
           "200": {
-            "description": "Signed in",
+            "description": "Signed in; a session cookie sent with the request is ended",
             "headers": {
               "set-cookie": {
                 "schema": {
@@ -143,6 +143,42 @@
             }
           }
         }
+      }
+    },
+    "/v1/auth/logout-all": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "logout_everywhere",
+        "responses": {
+          "204": {
+            "description": "Every session of the user ends, on every device; the session cookie is cleared",
+            "headers": {
+              "set-cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Expired session cookie"
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/v1/auth/register": {
@@ -825,6 +861,16 @@
           },
           "401": {
             "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "league_limit: a player owns at most 3 leagues; closing one frees the place",
             "content": {
               "application/problem+json": {
                 "schema": {

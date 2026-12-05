@@ -123,6 +123,7 @@ pub(super) async fn list(
         (status = CREATED, description = "The league is created in setup, with its clubs and squads", body = LeagueResponse,
             headers(("location" = String, description = "Path of the new league"))),
         (status = UNAUTHORIZED, description = "unauthorized", body = Problem, content_type = "application/problem+json"),
+        (status = CONFLICT, description = "league_limit: a player owns at most 3 leagues; closing one frees the place", body = Problem, content_type = "application/problem+json"),
         (status = UNPROCESSABLE_ENTITY, description = "invalid_league_name, invalid_mode, unsupported_league, invalid_request", body = Problem, content_type = "application/problem+json"),
     )
 )]

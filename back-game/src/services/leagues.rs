@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rand::rngs::ChaCha8Rng;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::{
@@ -22,13 +22,14 @@ use crate::{
     repositories::{
         self,
         catalog::{self, CatalogPlayerRow},
-        leagues,
+        leagues, users,
         world::{self, NewClub},
     },
     security::{self, SecurityError},
 };
 
 pub const MAX_MEMBERS: i64 = 40;
+pub const MAX_OWNED_LEAGUES: i64 = 3;
 const CODE_ATTEMPTS: usize = 5;
 
 type CatalogSquad = Vec<CatalogPick>;
@@ -85,6 +86,8 @@ pub enum LeaguesError {
     MarketClosed,
     #[error("the player is on sale")]
     PlayerOnSale,
+    #[error("the user already owns the most leagues allowed")]
+    TooManyLeagues,
     #[error("the asking price is above the limit for the player")]
     AskingTooHigh,
     #[error("the player has no club")]
@@ -168,6 +171,9 @@ pub async fn create(
     mode: ClubMode,
     source_league: &str,
 ) -> Result<League, LeaguesError> {
+    if at_league_limit(pool, owner).await? {
+        return Err(LeaguesError::TooManyLeagues);
+    }
     let pyramid = setup::pyramid(source_league);
     let levels: [Option<&str>; 3] = [
         Some(source_league),
@@ -190,6 +196,10 @@ pub async fn create(
     for _ in 0..CODE_ATTEMPTS {
         let code = LeagueCode::from_random(security::random_bytes()?);
         let mut transaction = pool.begin().await?;
+        users::lock(&mut transaction, owner.id).await?;
+        if at_league_limit(&mut *transaction, owner).await? {
+            return Err(LeaguesError::TooManyLeagues);
+        }
         let id = match leagues::insert(
             &mut transaction,
             code.as_str(),
@@ -211,6 +221,16 @@ pub async fn create(
         return find(pool, owner, id).await;
     }
     Err(LeaguesError::CodeExhausted)
+}
+
+async fn at_league_limit(
+    executor: impl PgExecutor<'_>,
+    owner: &CurrentUser,
+) -> Result<bool, LeaguesError> {
+    if owner.is_admin() {
+        return Ok(false);
+    }
+    Ok(leagues::owned_count(executor, owner.id).await? >= MAX_OWNED_LEAGUES)
 }
 
 fn plan_world(

@@ -1,4 +1,4 @@
-use sqlx::PgExecutor;
+use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
 pub const EMAIL_CONSTRAINT: &str = "uq_users_email";
@@ -63,4 +63,11 @@ pub async fn credentials_by_email(
         },
         password_hash: row.password_hash,
     }))
+}
+
+pub async fn lock(connection: &mut PgConnection, user_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!("SELECT id FROM users WHERE id = $1 FOR UPDATE", user_id)
+        .fetch_optional(connection)
+        .await
+        .map(|_| ())
 }

@@ -17,6 +17,7 @@ use crate::{
         editor::{EditorError, OriginField},
         leagues::LeaguesError,
     },
+    telemetry,
 };
 
 const PROBLEM_JSON: HeaderValue = HeaderValue::from_static("application/problem+json");
@@ -158,6 +159,7 @@ impl From<LeaguesError> for AppError {
             LeaguesError::MarketClosed => Self::Conflict("market_closed"),
             LeaguesError::PlayerOnSale => Self::Conflict("player_on_sale"),
             LeaguesError::AskingTooHigh => Self::Unprocessable("asking_price_too_high"),
+            LeaguesError::TooManyLeagues => Self::Conflict("league_limit"),
             LeaguesError::PlayerWithoutClub => Self::Conflict("player_without_club"),
             LeaguesError::OfferExists => Self::Conflict("offer_exists"),
             LeaguesError::OfferClosed => Self::Conflict("offer_closed"),
@@ -242,7 +244,7 @@ impl From<EditorError> for AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         if let Self::Internal(err) = &self {
-            tracing::error!(error = ?err, "internal error");
+            tracing::error!(error = %telemetry::causes(err.as_ref()), "internal error");
         }
 
         let status = self.status();
